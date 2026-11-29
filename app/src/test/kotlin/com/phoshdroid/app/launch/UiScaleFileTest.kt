@@ -31,6 +31,18 @@ class UiScaleFileTest {
     }
 
     @Test
+    fun `live scale follows the GPU tablet policy when undocked`() {
+        val tablet = display(2112, 1320, 240, isDefault = true)
+        val external = tablet.copy(isDefault = false)
+        assertEquals(1, UiScale.forDisplay("auto", tablet, GpuMode.SOFTWARE))
+        for (gpu in listOf(GpuMode.MALI, GpuMode.KGSL)) {
+            assertEquals(2, UiScale.forDisplay("auto", tablet, gpu))
+            assertEquals(1, UiScale.forDisplay("1", tablet, gpu))
+            assertEquals(1, UiScale.forDisplay("auto", external, gpu))
+        }
+    }
+
+    @Test
     fun `a stored 1 or 2 wins over the display`() {
         assertEquals(2, UiScale.forDisplay("2", display(1920, 1080, 160)))
         assertEquals(1, UiScale.forDisplay("1", display(3200, 2136, 352, isDefault = true)))

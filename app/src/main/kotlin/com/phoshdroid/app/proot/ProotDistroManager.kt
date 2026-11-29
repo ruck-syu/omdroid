@@ -52,7 +52,7 @@ class ProotDistroManager(
         gpuSource: String = GpuModeRule.SOURCE_SETTING,
     ): Process {
         return processRunner.start(
-            commandBuilder.buildLoginCommand(startupScript, bindSdcard),
+            commandBuilder.buildLoginCommand(startupScript, bindSdcard, gpu),
             commandBuilder.buildEnvironment(width, height, scale, refreshMhz, bindSdcard, gpu, gpuSource),
         )
     }

@@ -56,9 +56,10 @@ still open. The host does not kill or restart the session because the display si
 
 `OMARCHY_SCALE` is `1` or `2` (integers). The host uses the user's explicit choice or resolves
 Auto from the target display. Auto picks 2 at 240 dpi or higher and a shorter edge of at least
-720 px, except for displays at 240–319 dpi with a shorter edge of at least 600 dp, which use 1.
-The host can reduce the X root and use guest scale 1 to achieve the intended physical size
-in software mode (section 9).
+720 px. On a built-in display at 240–319 dpi with a shorter edge of at least 600 dp, Auto
+uses guest scale 2 with a native X root in Mali and KGSL mode. In software mode it uses
+guest scale 1 and a 175% Xlorie upscale (section 9). External displays in this density
+and size range use guest scale 1 in Auto.
 
 **The live scale (R11)** is a separate host-owned file; see section 12.
 
@@ -224,31 +225,34 @@ side, `/tmp/omarchy-watch.log` gets `ui mode mobile -> desktop` and
 `ui switch: omdroid-ui rc=0; plugin-index rc=0; …`, plus `monitor fit <W>x<H> rc=0` when a config
 reload had moved the monitor.
 
-## 9. GPU path (KGSL or software)
+## 9. GPU path
 
-The session has two GPU paths and the host chooses between them. Both run the same patched Mesa
-(`/opt/omarchy-android/mesa`) and the same nested Wayland buffer path; they differ only in which
-Mesa driver Hyprland's EGL context uses.
+The host selects the renderer for Hyprland. All modes present through the nested Wayland backend
+and cage on the Xlorie display.
 
 | Mode | Driver | Needs | Speed |
 |---|---|---|---|
 | `kgsl` | the patched Mesa's `kgsl` Gallium driver (freedreno on the Adreno through `/dev/kgsl-3d0`) | a Qualcomm Adreno phone | GPU |
+| `mali` | Android's native Mali GLES through libhybris | readable Mali vendor libraries and a working surfaceless GLES 3 context | GPU composition with SHM readback |
 | `software` | the same Mesa's `llvmpipe` (`swrast`) on the CPU | nothing; any phone | slow, measured per device |
 
-**Software render resolution.** In an undocked software session, a resolved scale of 2 sets
+**Render resolution.** When Interface Scale is Auto on a built-in 240–319 dpi tablet with a
+shorter edge of at least 600 dp, Mali and KGSL use native resolution (`displayScale=100`)
+and pass `OMARCHY_SCALE=2`. Software uses `displayScale=175` with guest scale 1.
+The UI then has 1.75× physical size and the X root uses about 33% of the native pixels.
+
+For other undocked Mali or software sessions, a resolved scale of 2 sets
 Termux:X11 to `displayResolutionMode=scaled` and `displayScale=200`. Xlorie upscales the half-size
 root to the Android surface. The host passes `OMARCHY_SCALE=1` and writes 1 to the live ui-scale file,
 which keeps the intended 2× physical size while rasterising a quarter of the native pixels. R11
 phase 6 measured typing CPU at 455 % before and 147 % after, and session PSS at 944 and 545 MB.
-With Auto interface scale on a 240–319 dpi tablet of at least 600 dp short edge, the host instead
-sets `displayScale=175` with guest scale 1. The UI has 1.75× physical size, and the X root uses
-about 33% of the native pixels. An explicit scale of 1, hardware rendering and docked launches
-use native resolution. The host mirrors Xlorie's integer division in its X-root prediction.
+An explicit scale of 1, KGSL and docked launches use native resolution. The host mirrors
+Xlorie's integer division and its CVT mode, which rounds the width down to a multiple of 8.
 
-**Guest refresh rate.** Auto targets 60 Hz for software rendering and 120 Hz for KGSL. An explicit
+**Guest refresh rate.** Auto targets 60 Hz for Mali and software and 120 Hz for KGSL. An explicit
 60, 90 or 120 Hz setting overrides that default. The host passes the selected rate in millihertz
 to the guest as `OMARCHY_REFRESH_MHZ` and `AQ_WAYLAND_REFRESH_MHZ`.
-The managed Hyprland config disables animations in software sessions, including desktop mode.
+The managed Hyprland config disables animations in Mali and software sessions, including desktop mode.
 `OMDROID_ANIMATIONS=1` in `~/.config/omdroid/session.env` opts back in.
 
 **The Xlorie renderer path.** `rendererTestCapabilities()` (`termux-x11/.../lorie/renderer.c`) picks
@@ -259,19 +263,19 @@ or `lorie: renderer path legacy (<reason>)`. The legacy path uploads the whole f
 `glTexSubImage2D` on every damaged frame and keeps a duplicate `LorieBuffer`, so a `legacy` line in
 logcat means a 24 MiB per-frame cost on a 3200x1970 panel.
 
-**Who decides.** The host: `launch/GpuMode.kt`, `GpuModeRule.resolve(preference, kgslUsable)`. The
-preference is Settings -> Graphics (`gpu_mode` in the `phoshdroid_prefs` store): `auto` (default and
-the value of anything unknown), `kgsl` or `software`. `auto` picks `kgsl` when `/dev/kgsl-3d0`
-exists and this app can read and write it, else `software`. An explicit `kgsl` or `software` is
-honoured even when that probe disagrees. The decision is made once per session start by
-`ProotService` and passed to the guest, and to the root broker, as environment:
+**Who decides.** The host uses `GpuModeRule` to resolve the Graphics preference from
+`phoshdroid_prefs`. Auto prefers a readable and writable `/dev/kgsl-3d0`, then readable files
+`/vendor/lib64/egl/libGLES_mali.so` and `/vendor/lib64/hw/vulkan.mali.so`, then software.
+An explicit choice takes precedence over the host probe. The session and broker receive the
+decision through these variables.
 
 | Variable | Values | Meaning |
 |---|---|---|
-| `OMDROID_GPU` | `kgsl`, `software` | the resolved mode |
-| `OMDROID_GPU_SOURCE` | `auto`, `setting` | `auto`: the host chose from the device, so the guest may fall back once (below). `setting`: the user chose, nothing overrides it |
+| `OMDROID_GPU` | `kgsl`, `mali`, `software` | Requested mode before guest preflight |
+| `OMDROID_GPU_SOURCE` | `auto`, `setting` | Records whether the host applied Auto or an explicit choice |
 
-**The per-mode variables** (everything else in the guest environment is identical in both):
+**Mesa variables.** Mali and software use the same client environment. The mode recorded in
+`OMARCHY_GPU_MODE` differs.
 
 | Variable | `kgsl` | `software` |
 |---|---|---|
@@ -283,42 +287,42 @@ honoured even when that probe disagrees. The decision is made once per session s
 | `FD_KGSL_ENABLE_DMABUF` | `1` | unset |
 | `HYPRLAND_ANDROID_DMABUF` | `1` | unset (no dma-buf producer; clients use `wl_shm`) |
 
-`ProotCommandBuilderTest` pins the `kgsl` environment to the literal list 0.0.17 passed, and
-`GuestGpuScriptsTest` runs the guest's `start.sh` block in bash and compares it with what the host
-passes, so the two sides cannot drift.
+**Mali bridge.** The login PRoot binds Android's vendor, system and APEX library trees.
+`/etc/phoshdroid/mali/run.sh` preloads libhybris and the GLES shim for Hyprland. The shim maps the
+compositor's surfaceless EGL platform request to the Android default display, then restores the
+inherited preload environment for compositor clients. Aquamarine uses its existing SHM allocator
+and Hyprland uses damage-limited BGRA readback. Guest applications use the normal Mesa software
+environment.
 
-**The guest.** The GPU block of `start.sh` honours `OMDROID_GPU`. When it is missing or not one of the
-two values (a manual launch from a shell, `bash /etc/phoshdroid/start.sh`), the block probes
-`/dev/kgsl-3d0` itself the same way, sets the source to `auto`, and exports the matching variables;
-it also `unset`s the other mode's variables, so a stale shell cannot leak them. `OMDROID_GPU=software
-bash /etc/phoshdroid/start.sh` forces the software mode by hand. One line goes to
-`/tmp/omarchy-session.log`: `gpu: mode=<mode> source=<source> from=<host|probe|marker>`.
+**The guest.** `start.sh` honours a recognized `OMDROID_GPU` from the host. A manual launch
+probes for the same paths visible inside its PRoot. It logs
+`gpu: mode=<mode> source=<source> from=<host|probe|marker>` to `/tmp/omarchy-session.log`.
 
-**The fallback.** When the mode is `kgsl` and the source is `auto`, `session-child.sh` runs Hyprland as
-a child instead of `exec`ing it. If Hyprland exits non-zero within 15 s of starting
-(`OMDROID_GPU_FALLBACK_WINDOW`) and nobody asked it to stop, the script logs
-`gpu: Hyprland exited <rc> after <n>s in kgsl mode; ...`, removes the failed start's `hypr/` instance
-dir and shell launch lock, switches to the software block and starts Hyprland once more (`exec`).
-It also leaves `$XDG_RUNTIME_DIR/omdroid-gpu-fallback`: the host wipes the runtime dir before every
-launch, so the marker lives for this launch only, and a host retry of the whole session (next
-paragraph) finds it in `start.sh` and starts in software mode at once (`from=marker`). The fallback
-is off when the user chose a mode (`source=setting`), and `OMDROID_GPU_FALLBACK=0` (for example in
-`~/.config/omdroid/session.env`) turns it off for an auto session. Every other start still `exec`s
-Hyprland exactly as before.
+**The fallback.** Mali runs a five-second preflight for surfaceless GLES 3, a Mali renderer
+and BGRA texture support. A failed probe starts llvmpipe immediately, including when Mali
+was chosen explicitly. Mali and Auto KGSL supervise the renderer. A nonzero exit within 15 s
+(`OMDROID_GPU_FALLBACK_WINDOW`) triggers one llvmpipe start after cleaning up the failed
+instance and shell. A requested stop or clean exit ends the session. An explicit KGSL choice
+or `OMDROID_GPU_FALLBACK=0` disables the existing KGSL retry.
+
+Both Mali fallback paths leave `$XDG_RUNTIME_DIR/omdroid-gpu-fallback`, as does Auto KGSL.
+An in-session software fallback inherits the Xlorie resolution and scale chosen at launch.
+A cold launch with Graphics set to Software applies the software resolution policy and clears
+the runtime directory.
 
 **With the host's retry.** `SessionExit.shouldRetry` restarts a guest that exits non-zero inside its
 first 30 s, once. The two retries do not stack on the same failure: the guest's own fallback runs
-inside the first attempt (up to 15 s lost), and if the software start fails too, the session exits with
+inside the first attempt, and if the software start fails too, the session exits with
 that second Hyprland's code, so the host's one retry (if the 30 s have not passed) starts straight in
-software through the marker rather than trying KGSL a third time. A software failure that also happens
+software through the marker. A software failure that also happens
 in the retry shows the session-ended screen as before.
 
-**Logs.** Host, logcat tag `Phoshdroid`: `gpu: preference=auto kgsl-usable=false -> software
-source=auto`. Guest: the `gpu:` lines above in `/tmp/omarchy-session.log`.
+**Logs.** Host logcat tag `Phoshdroid` records the preference, both probe results and the
+requested mode. The guest log records whether Mali preflight identified a renderer and any
+fallback. Hyprland's log records its actual GLES renderer.
 
-**Not shipped.** virgl (the image has no `virpipe` driver and there is no host-side virgl server) and
-ANGLE on the host are not options, and neither is a Mali, Xclipse or PowerVR hardware path: those
-drivers need a DRM render node the app sandbox does not expose.
+The Mali mode was qualified on the Galaxy Tab S10 Lite SM-X400. The [Mali feasibility report](r14-mali-gpu.md)
+records the native GLES and Vulkan experiments.
 
 ## 10. Shared storage (host <-> guest)
 
@@ -415,7 +419,8 @@ display the desktop is on now is the host-owned file `~/.config/omdroid/ui-scale
 (`<rootfs>/home/omarchy/.config/omdroid/ui-scale`): one line, `1` or `2`, written atomically next to
 the `ui` mode file. The host resolves it the same way as the start-time value, for the TARGET display
 (`UiScale.forDisplay`: the user's `ui_scale` setting wins, else `auto` from that display's own density
-and shorter edge). For a new session using scaled Xlorie output, the host writes the guest scale
+and shorter edge, including the GPU tablet rule when undocked). For a new session using scaled
+Xlorie output, the host writes the guest scale
 after selecting the Xlorie resolution (section 9). The file is written before each session start
 and updated before the mode file on dock changes. An explicit numeric `local omarchy_monitor_scale = ...` saved by the desktop Display panel
 in `~/.config/hypr/monitors.lua` takes precedence over this automatic host value. The watcher reads
@@ -702,10 +707,9 @@ keyboard controller is its only reader (`docs/omarchy/ime-text-focus.md` has the
   `1 <content_hint> <content_purpose>` / `0` shape, the same atomic and idempotent rules, and its
   hint/purpose come from the accessible role (`1 0 0` entry/text/document text, `1 0 13` terminal,
   `1 192 8` password text).
-- **Host rule for two files.** Text focus is active when either file says so, and the keyboard rule
-  acts on the combined answer: one producer losing focus while the other holds a field does not hide
-  the keyboard, and the last one losing it does. The reported record prefers the accessibility file
-  when both are active.
+- **Host keyboard timing.** Text focus is active when any producer reports a focused field. The host
+  acts once after that combined focus bit stays stable for 200 ms. Updates to the source, hint or
+  purpose leave the pending deadline in place. The manual keyboard button acts immediately.
 - **Failure.** The sensor stops and leaves `0` when the compositor does not offer the protocol, when
   another input method already holds the seat (one IME per seat, so a guest with `fcitx5` disables
   the sensor), or when the session ends. A lost display connection is retried in place, and the

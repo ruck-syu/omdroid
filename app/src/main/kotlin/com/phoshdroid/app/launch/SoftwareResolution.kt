@@ -8,10 +8,14 @@ data class SessionDisplay(
     val resolutionMode: String
         get() = if (displayScale == 100) "native" else "scaled"
 
-    /** Mirrors LorieView's scaled-mode integer division. Cage rounds the actual X root to even. */
+    /**
+     * Mirrors LorieView's scaled-mode integer division and Xlorie's CVT mode, which rounds the
+     * root width down to a multiple of 8 (the height is kept). Predicting the final width avoids a
+     * root change right after start, which made the shell relayout while Hyprland was starting.
+     */
     fun xRoot(geometry: XGeometry): XGeometry =
         geometry.copy(
-            width = (geometry.width.toLong() * 100 / displayScale).toInt(),
+            width = ((geometry.width.toLong() * 100 / displayScale).toInt() / 8) * 8,
             height = (geometry.height.toLong() * 100 / displayScale).toInt(),
         )
 }
@@ -20,8 +24,8 @@ object SoftwareResolution {
     /**
      * Xlorie stretches a smaller X root to fill the Android surface and maps touch to it.
      * Software sessions at 2× keep the same logical size by halving the root and using
-     * a guest scale of 1. On medium-density tablets in Auto, 175% keeps the UI at about
-     * 1.75× physical size while llvmpipe draws about 33% of the native pixel count.
+     * a guest scale of 1. Medium-density tablets in Auto use a native root with guest
+     * scale 2 on the GPU, or a 175% upscale with guest scale 1 on the CPU.
      */
     fun forSession(
         gpu: GpuMode,
@@ -31,12 +35,16 @@ object SoftwareResolution {
         docked: Boolean,
     ): SessionDisplay {
         val explicitScale = UiScale.parse(storedScale)
-        val scale = explicitScale ?: UiScale.auto(densityDpi, shorterWindowEdgePx)
-        if (gpu != GpuMode.SOFTWARE || docked) return SessionDisplay(displayScale = 100, guestScale = scale)
-        if (scale == 2) return SessionDisplay(displayScale = 200, guestScale = 1)
+        val scale = explicitScale ?: UiScale.auto(
+            densityDpi,
+            shorterWindowEdgePx,
+            gpu = if (docked) GpuMode.SOFTWARE else gpu,
+        )
+        if (gpu == GpuMode.KGSL || docked) return SessionDisplay(displayScale = 100, guestScale = scale)
         if (explicitScale == null && UiScale.isMediumDensityTablet(densityDpi, shorterWindowEdgePx)) {
-            return SessionDisplay(displayScale = 175, guestScale = 1)
+            return SessionDisplay(displayScale = if (gpu == GpuMode.MALI) 100 else 175, guestScale = scale)
         }
+        if (scale == 2) return SessionDisplay(displayScale = 200, guestScale = 1)
         return SessionDisplay(displayScale = 100, guestScale = scale)
     }
 }
