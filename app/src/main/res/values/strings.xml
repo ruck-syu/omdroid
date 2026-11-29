@@ -35,20 +35,24 @@
     <string-array name="gpu_mode_entries">
         <item>Auto</item>
         <item>Adreno GPU (KGSL)</item>
+        <item>Mali GPU (compositor)</item>
         <item>Software (slow, any phone)</item>
     </string-array>
     <string-array name="gpu_mode_values">
         <item>auto</item>
         <item>kgsl</item>
+        <item>mali</item>
         <item>software</item>
     </string-array>
 
     <string-array name="refresh_entries">
+        <item>Auto</item>
         <item>60 Hz</item>
         <item>90 Hz</item>
         <item>120 Hz</item>
     </string-array>
     <string-array name="refresh_values">
+        <item>auto</item>
         <item>60000</item>
         <item>90000</item>
         <item>120000</item>

@@ -157,6 +157,15 @@ class GuestGpuScriptsTest {
     }
 
     @Test
+    fun `the Mali block leaves guest GL clients on llvmpipe`() {
+        val host = hostEnvironment(GpuMode.MALI)
+        val (guest, _) = runGpuBlock(mapOf("OMDROID_GPU" to "mali", "OMDROID_GPU_SOURCE" to "auto"))
+
+        for (key in compared) assertEquals(host[key], guest[key], key)
+        assertEquals("mali", guest["OMDROID_GPU"])
+    }
+
+    @Test
     fun `a manual launch with no host probes the node and counts as auto`() {
         // The machine running the tests has no Adreno node.
         val (guest, out) = runGpuBlock(emptyMap())
@@ -214,14 +223,30 @@ class GuestGpuScriptsTest {
                 setExecutable(true)
             }
         val bin = File(dir, "bin").apply { mkdirs() }
+        val fakeBridge =
+            File(dir, "fake-mali-bridge").apply {
+                writeText(
+                    "#!/bin/bash\n" +
+                        "if [ \"\$1\" = --probe ]; then\n" +
+                        "    if [ \"\${FAKE_MALI_NO_RENDERER:-0}\" = 0 ]; then echo 'gpu: Mali GLES preflight renderer=Mali-G68'; fi\n" +
+                        "    exit \"\${FAKE_MALI_PROBE_RC:-0}\"\n" +
+                        "fi\n" +
+                        "exec \"\$@\"\n",
+                )
+            }
         File(bin, "pkill").apply {
             writeText("#!/bin/bash\necho \"\$@\" >> '${pkillLog.path}'\n")
+            setExecutable(true)
+        }
+        File(bin, "timeout").apply {
+            writeText("#!/bin/bash\nshift 3\nexec \"\$@\"\n")
             setExecutable(true)
         }
         val text =
             File(overlay, "session-child.sh")
                 .readText()
                 .replace("/opt/omarchy-android/hyprland/bin/Hyprland", fakeHyprland.path)
+                .replace("/etc/phoshdroid/mali/run.sh", fakeBridge.path)
                 .replace("python3 /etc/phoshdroid/fit-x11.py", "true")
         return File(dir, "session-child.sh").apply { writeText(text) }
     }
@@ -245,6 +270,44 @@ class GuestGpuScriptsTest {
             "MESA_LOADER_DRIVER_OVERRIDE" to "kgsl",
             "VK_ICD_FILENAMES" to "/opt/omarchy-android/mesa/freedreno_icd.json",
         )
+
+    private val forcedMali =
+        mapOf(
+            "OMDROID_GPU" to "mali",
+            "OMDROID_GPU_SOURCE" to "setting",
+            "OMARCHY_GPU_MODE" to "mali",
+            "MESA_LOADER_DRIVER_OVERRIDE" to "swrast",
+        )
+
+    @Test
+    fun `a failed Mali preflight starts only software even when Mali was selected explicitly`() {
+        val (code, out) = runSessionChild(forcedMali + ("FAKE_MALI_PROBE_RC" to "78"))
+
+        assertEquals(0, code, out)
+        assertEquals(listOf("hypr gpu=software mode=software driver=swrast vk=none"), starts())
+        assertTrue(File(dir, "omdroid-gpu-fallback").exists())
+        assertTrue(out.contains("gpu: mode=software source=setting from=fallback"), out)
+    }
+
+    @Test
+    fun `Mali preflight must identify the renderer even if the loader exits successfully`() {
+        val (code, out) = runSessionChild(forcedMali + ("FAKE_MALI_NO_RENDERER" to "1"))
+
+        assertEquals(0, code, out)
+        assertEquals(listOf("hypr gpu=software mode=software driver=swrast vk=none"), starts())
+    }
+
+    @Test
+    fun `a Mali compositor crash after preflight retries once with software`() {
+        val (code, out) = runSessionChild(forcedMali)
+
+        assertEquals(0, code, out)
+        assertEquals(
+            listOf("hypr gpu=mali mode=mali driver=swrast vk=none", "hypr gpu=software mode=software driver=swrast vk=none"),
+            starts(),
+        )
+        assertTrue(out.contains("in mali mode"), out)
+    }
 
     @Test
     fun `an auto KGSL start that dies at once is retried once in software mode`() {

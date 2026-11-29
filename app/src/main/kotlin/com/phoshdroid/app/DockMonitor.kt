@@ -10,6 +10,7 @@ import com.phoshdroid.app.launch.DisplayLaunch
 import com.phoshdroid.app.launch.DockState
 import com.phoshdroid.app.launch.DockStatus
 import com.phoshdroid.app.launch.DockStatusReader
+import com.phoshdroid.app.launch.GpuModeRule
 import com.phoshdroid.app.launch.UiModeFile
 import com.phoshdroid.app.launch.UiScale
 import com.phoshdroid.app.launch.UiScaleFile
@@ -117,7 +118,7 @@ class DockMonitor(
         }
     }
 
-    /** a2/b2: the guest's `~/.config/omdroid/ui` for the current dock state, with the pin rule. */
+    /** The guest's `~/.config/omdroid/ui` for the current display, with the pin rule. */
     private fun applyUiMode(status: DockStatus) {
         val rootfs = guestRootfs()
         if (rootfs == null) {
@@ -126,7 +127,7 @@ class DockMonitor(
         }
         val outcome =
             try {
-                UiModeFile(rootfs).apply(status.docked)
+                UiModeFile(rootfs).apply(status)
             } catch (e: Exception) {
                 Log.w(TAG, "dock: ui write failed: ${e.message}")
                 return
@@ -143,15 +144,19 @@ class DockMonitor(
     private fun applyUiScale(status: DockStatus) {
         val rootfs = guestRootfs() ?: return
         val target = if (status.docked) status.display else status.builtin
-        val scale =
-            UiScale.forDisplay(
-                try {
-                    PhoshdroidPreferences(app).uiScale
-                } catch (e: Exception) {
-                    null
-                },
-                target,
+        val prefs =
+            try {
+                PhoshdroidPreferences(app)
+            } catch (e: Exception) {
+                null
+            }
+        val gpu =
+            GpuModeRule.resolve(
+                prefs?.gpuMode,
+                kgslUsable = GpuModeRule.isKgslUsable(),
+                maliAvailable = GpuModeRule.isMaliAvailable(),
             )
+        val scale = UiScale.forDisplay(prefs?.uiScale, target, gpu)
         if (scale == null) {
             Log.i(TAG, "dock: ui-scale not written, display unreadable")
             return

@@ -1,85 +1,50 @@
 package com.phoshdroid.app.launch
 
-/**
- * What one session's display resolution is: the Termux:X11 preferences, the Omarchy scale the
- * guest runs at, and whether the predicted X root halves.
- *
- * [halfResolution] is the one fact every consumer keys off, so the preferences, the X root
- * prediction, the guest's `OMARCHY_SCALE` and the live ui-scale file cannot disagree.
- */
+/** The Termux:X11 preferences and the matching integer Hyprland scale for one session. */
 data class SessionDisplay(
-    /** Termux:X11 `displayResolutionMode`: `native`, or `scaled` on the half path. */
-    val resolutionMode: String,
-    /** Termux:X11 `displayScale` (percent): `100` full, `200` renders at half each axis. */
     val displayScale: Int,
-    /** The Omarchy integer scale the guest runs at (`OMARCHY_SCALE`, the ui-scale file). */
     val guestScale: Int,
-    /** True when the guest draws at half each axis and Xlorie upscales to the surface. */
-    val halfResolution: Boolean,
-)
-
-/**
- * The software-GPU half-resolution rule.
- *
- * `software` GPU mode rasterises on the CPU (llvmpipe), so at Omarchy scale 2 the tablet draws
- * 6.3 Mpx per frame at 455-500 % CPU and 865-944 MB PSS (docs/omarchy/r11-memory.md). Halving
- * each axis (1600x984 at scale 1, upscaled by Xlorie to the native panel) measured the same
- * logical desktop at 147 % typing CPU and −399 MB session PSS.
- *
- * Termux:X11 already has the machinery: `displayResolutionMode=scaled` with `displayScale=200`
- * makes LorieView render at `width * 100 / 200` while the `SurfaceView` keeps its layout size,
- * so GLES upscales the smaller texture for free, and the input handler maps touch between the
- * surface and the smaller client (LorieView.java, TouchInputHandler.java).
- *
- * The rule is deliberately narrow: only CPU rasterisation at scale 2 with no external display.
- * A docked session stays native at scale 1 (the monitor is a real GPU-sized target and the
- * brief's dock path is untouched), and a scale-1 session has nothing to halve. A forced
- * `software` setting on an Adreno device counts, as does `auto` that resolved to software.
- */
-object SoftwareResolution {
-    /** Termux:X11 `displayResolutionMode` for a full-size session. */
-    const val MODE_NATIVE = "native"
-
-    /** Termux:X11 `displayResolutionMode` that renders at `width * 100 / displayScale`. */
-    const val MODE_SCALED = "scaled"
-
-    /** Termux:X11 `displayScale` (percent) that halves each axis. An Int preference. */
-    const val PERCENT_HALF = 200
-
-    /** Termux:X11 `displayScale` when the root stays native. */
-    const val PERCENT_FULL = 100
-
-    /** The logical scale the half path runs at: the same desktop, drawn at half size. */
-    const val HALF_GUEST_SCALE = 1
-
-    /** True only when the guest rasterises on the CPU, at scale 2, with no external display. */
-    fun shouldScaleHalf(
-        gpu: GpuMode,
-        scale: Int,
-        docked: Boolean,
-    ): Boolean = gpu == GpuMode.SOFTWARE && scale == 2 && !docked
-
-    /** The whole display decision for a session, from the values the launcher already resolved. */
-    fun forSession(
-        gpu: GpuMode,
-        scale: Int,
-        docked: Boolean,
-    ): SessionDisplay {
-        val half = shouldScaleHalf(gpu, scale, docked)
-        return SessionDisplay(
-            resolutionMode = if (half) MODE_SCALED else MODE_NATIVE,
-            displayScale = if (half) PERCENT_HALF else PERCENT_FULL,
-            guestScale = if (half) HALF_GUEST_SCALE else scale,
-            halfResolution = half,
-        )
-    }
+) {
+    val resolutionMode: String
+        get() = if (displayScale == 100) "native" else "scaled"
 
     /**
-     * The X root a half-sized session predicts: each axis halved (integer division, so an odd
-     * side loses the half pixel). The guest still rounds the result down to even for cage's
-     * window (contract section 1); this only mirrors what LorieView's `width * 100 / 200` does
-     * with the same surface size.
+     * Mirrors LorieView's scaled-mode integer division and Xlorie's CVT mode, which rounds the
+     * root width down to a multiple of 8 (the height is kept). Predicting the final width avoids a
+     * root change right after start, which made the shell relayout while Hyprland was starting.
      */
     fun xRoot(geometry: XGeometry): XGeometry =
-        XGeometry(geometry.width / 2, geometry.height / 2, geometry.bottomGap)
+        geometry.copy(
+            width = ((geometry.width.toLong() * 100 / displayScale).toInt() / 8) * 8,
+            height = (geometry.height.toLong() * 100 / displayScale).toInt(),
+        )
+}
+
+object SoftwareResolution {
+    /**
+     * Xlorie stretches a smaller X root to fill the Android surface and maps touch to it.
+     * Software sessions at 2× keep the same logical size by halving the root and using
+     * a guest scale of 1. Medium-density tablets in Auto use a native root with guest
+     * scale 2 on the GPU, or a 175% upscale with guest scale 1 on the CPU.
+     */
+    fun forSession(
+        gpu: GpuMode,
+        storedScale: String?,
+        densityDpi: Int,
+        shorterWindowEdgePx: Int,
+        docked: Boolean,
+    ): SessionDisplay {
+        val explicitScale = UiScale.parse(storedScale)
+        val scale = explicitScale ?: UiScale.auto(
+            densityDpi,
+            shorterWindowEdgePx,
+            gpu = if (docked) GpuMode.SOFTWARE else gpu,
+        )
+        if (gpu == GpuMode.KGSL || docked) return SessionDisplay(displayScale = 100, guestScale = scale)
+        if (explicitScale == null && UiScale.isMediumDensityTablet(densityDpi, shorterWindowEdgePx)) {
+            return SessionDisplay(displayScale = if (gpu == GpuMode.MALI) 100 else 175, guestScale = scale)
+        }
+        if (scale == 2) return SessionDisplay(displayScale = 200, guestScale = 1)
+        return SessionDisplay(displayScale = 100, guestScale = scale)
+    }
 }

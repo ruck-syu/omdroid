@@ -136,7 +136,6 @@ class ProotService : Service() {
                     resources.displayMetrics.densityDpi,
                     minOf(width, height),
                 )
-        refreshMhz = prefs.refreshMhz
         // Android storage at ~/Phone (contract section 10): the tri-state rule decides (`on` by
         // default, `auto` follows all-files access, `off` disables sharing). One log line, so a
         // device round can read the decision and the grant state together.
@@ -151,11 +150,13 @@ class ProotService : Service() {
         // (contract section 9). One log line, so a device round can see why a path was chosen.
         val gpuPreference = prefs.gpuMode
         val kgslUsable = GpuModeRule.isKgslUsable()
-        gpu = GpuModeRule.resolve(gpuPreference, kgslUsable)
+        val maliAvailable = GpuModeRule.isMaliAvailable()
+        gpu = GpuModeRule.resolve(gpuPreference, kgslUsable, maliAvailable)
         gpuSource = GpuModeRule.source(gpuPreference)
+        refreshMhz = gpu.refreshMhz(prefs.refreshMhz)
         android.util.Log.i(
             "Phoshdroid",
-            "gpu: preference=$gpuPreference kgsl-usable=$kgslUsable -> ${gpu.value} source=$gpuSource",
+            "gpu: preference=$gpuPreference kgsl-usable=$kgslUsable mali-available=$maliAvailable -> ${gpu.value} source=$gpuSource refresh-mhz=$refreshMhz",
         )
 
         // Android 12+ kills a session's child processes past a limit; lift it when the grant allows, else

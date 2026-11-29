@@ -104,6 +104,8 @@ cp -a "$OVERLAY_DIR/etc/phoshdroid/hardlinks.txt" "$WORK/stage/etc/phoshdroid/ha
 # aquamarine with wl_touch (lib/README.md). start.sh puts /etc/phoshdroid/lib first
 # in LD_LIBRARY_PATH; the image copy in /opt/omarchy-android/aquamarine stays as is.
 cp -a "$OVERLAY_DIR/etc/phoshdroid/lib" "$WORK/stage/etc/phoshdroid/lib"
+# libhybris and the Hyprland GLES bridge are built by build-mali-bridge.sh.
+cp -a "$OVERLAY_DIR/etc/phoshdroid/mali" "$WORK/stage/etc/phoshdroid/mali"
 # The passive text-focus sensor and its supervisor (docs/omarchy/ime-text-focus.md).
 # start.sh runs the supervisor; the binary is built by rootfs/build-text-focus.sh.
 cp -a "$OVERLAY_DIR/etc/phoshdroid/bin" "$WORK/stage/etc/phoshdroid/bin"

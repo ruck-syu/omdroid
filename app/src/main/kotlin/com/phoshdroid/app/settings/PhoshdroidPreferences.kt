@@ -55,10 +55,9 @@ class PhoshdroidPreferences(context: Context) {
         get() = prefs.getBoolean("phantom_limit_fix", true)
         set(value) = prefs.edit().putBoolean("phantom_limit_fix", value).apply()
 
-    /** Panel refresh reported to the guest, in millihertz (Hyprland's unit). */
-    var refreshMhz: Int
-        get() = prefs.getString("refresh_mhz", "120000")?.toIntOrNull() ?: 120_000
-        set(value) = prefs.edit().putString("refresh_mhz", value.toString()).apply()
+    /** Explicit guest refresh in millihertz, or null to use the renderer's default. */
+    val refreshMhz: Int?
+        get() = prefs.getString("refresh_mhz", null)?.toIntOrNull()?.takeIf { it > 0 }
 
     /**
      * Whether the Android keyboard follows the desktop's text focus: shown when a guest client

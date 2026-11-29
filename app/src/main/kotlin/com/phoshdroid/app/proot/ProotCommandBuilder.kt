@@ -27,21 +27,22 @@ class ProotCommandBuilder(
     fun buildLoginCommand(
         startupScript: String,
         bindSdcard: Boolean = false,
+        gpu: GpuMode = GpuMode.KGSL,
     ): List<String> =
         buildCommand(
             identityArgs = listOf("-i", "1000:1000"),
             workDir = "/home/omarchy",
             program = listOf("/bin/bash", startupScript),
             bindSdcard = bindSdcard,
+            bindAndroidGraphics = gpu == GpuMode.MALI,
         )
 
     /**
      * The fake-root broker, started next to the session by [ProotService].
      *
-     * Everything matches [buildLoginCommand] — same rootfs, same binds, same
-     * `--kill-on-exit` — except the identity (`-0`, fake root, instead of the
-     * session's `-i 1000:1000`), the working directory (`/root`, which the
-     * session's uid 1000 cannot enter) and the program. The shared
+     * Shares the login's rootfs and runtime mounts. The broker runs its own
+     * program in `/root` with fake root (`-0`). The login binds Android graphics
+     * dependencies when Hyprland uses the Mali bridge. The shared
      * `$prefix/tmp:/tmp` bind is what lets the guest's `sudo` client reach the
      * broker's socket at `/tmp/omdroid-root/sock` from the other proot.
      */
@@ -58,6 +59,7 @@ class ProotCommandBuilder(
         workDir: String,
         program: List<String>,
         bindSdcard: Boolean,
+        bindAndroidGraphics: Boolean = false,
     ): List<String> {
         val cmd =
             mutableListOf(
@@ -115,6 +117,13 @@ class ProotCommandBuilder(
             cmd.add("/sdcard:/sdcard")
         }
 
+        if (bindAndroidGraphics) {
+            // libhybris loads the device's own EGL driver and its Android dependencies.
+            for (path in listOf("/system", "/system_ext", "/product", "/vendor", "/odm", "/apex", "/linkerconfig")) {
+                cmd.add("-b")
+                cmd.add(path)
+            }
+        }
         cmd.addAll(program)
 
         return cmd
@@ -200,15 +209,8 @@ class ProotCommandBuilder(
     }
 
     /**
-     * The variables that differ between the two GPU modes (contract section 9). Everything else in
-     * [buildEnvironment] is the same in both: the nested Wayland path (`AQ_*`, `HYPRLAND_SHM_DAMAGE`,
-     * the surfaceless EGL switches) does not depend on the GPU vendor.
-     *
-     * The KGSL entries are exactly the ones the environment carried before the software mode existed.
-     * The software mode drops the three that only mean something to an Adreno driver
-     * (`VK_ICD_FILENAMES`, `FD_KGSL_ENABLE_DMABUF`, `HYPRLAND_ANDROID_DMABUF`) and adds the three that
-     * select the patched Mesa's llvmpipe. `start.sh` repeats both blocks for a manual launch; a unit
-     * test keeps the two in step.
+     * Mali and software both use llvmpipe for guest clients. Only the Mali Hyprland process
+     * preloads the vendor GLES bridge. `start.sh` also sets these values for manual launches.
      */
     private fun gpuEnvironment(
         gpu: GpuMode,
@@ -223,9 +225,9 @@ class ProotCommandBuilder(
                     "FD_KGSL_ENABLE_DMABUF" to "1",
                     "HYPRLAND_ANDROID_DMABUF" to "1",
                 )
-            GpuMode.SOFTWARE ->
+            GpuMode.MALI, GpuMode.SOFTWARE ->
                 mapOf(
-                    "OMARCHY_GPU_MODE" to "software",
+                    "OMARCHY_GPU_MODE" to gpu.value,
                     "MESA_LOADER_DRIVER_OVERRIDE" to "swrast",
                     "LIBGL_ALWAYS_SOFTWARE" to "1",
                     "GALLIUM_DRIVER" to "llvmpipe",
