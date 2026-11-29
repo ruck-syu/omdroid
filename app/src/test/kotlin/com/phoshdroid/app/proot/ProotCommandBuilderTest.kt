@@ -153,6 +153,24 @@ class ProotCommandBuilderTest {
     }
 
     @Test
+    fun `Mali clients keep the software Mesa environment`() {
+        val modeKeys = setOf("OMDROID_GPU", "OMARCHY_GPU_MODE")
+        assertEquals(env(GpuMode.SOFTWARE) - modeKeys, env(GpuMode.MALI) - modeKeys)
+        assertEquals("mali", env(GpuMode.MALI)["OMARCHY_GPU_MODE"])
+    }
+
+    @Test
+    fun `only Mali login binds Android graphics dependencies`() {
+        for (mode in GpuMode.entries) {
+            val command = builder().buildLoginCommand("/etc/phoshdroid/start.sh", gpu = mode)
+            for (path in listOf("/vendor", "/system", "/apex", "/linkerconfig")) {
+                assertEquals(mode == GpuMode.MALI, listOf("-b", path) in command.windowed(2), path)
+            }
+        }
+        assertFalse(builder().buildRootBrokerCommand().contains("/vendor"))
+    }
+
+    @Test
     fun `the source reaches the guest unchanged`() {
         assertEquals("auto", env(GpuMode.KGSL, GpuModeRule.SOURCE_AUTO)["OMDROID_GPU_SOURCE"])
         assertEquals("setting", env(GpuMode.KGSL, GpuModeRule.SOURCE_SETTING)["OMDROID_GPU_SOURCE"])

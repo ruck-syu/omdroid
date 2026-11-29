@@ -83,6 +83,7 @@ val syncGuestOverlay =
             include("omamobile/**")
             include("fake-proc/**")
             include("lib/**")
+            include("mali/**")
             // The passive text-focus sensor (docs/omarchy/ime-text-focus.md): the
             // aarch64 binary built by rootfs/build-text-focus.sh, installed at
             // /etc/phoshdroid/bin. GuestOverlay only marks .sh and .py files

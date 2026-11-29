@@ -603,7 +603,12 @@ class LauncherActivity : AppCompatActivity() {
         // Determine the target window before choosing the Xlorie resolution and guest scale.
         geometry = computeGeometry()
         val sessionPrefs = PhoshdroidPreferences(this)
-        val gpuMode = GpuModeRule.resolve(sessionPrefs.gpuMode, GpuModeRule.isKgslUsable())
+        val gpuMode =
+            GpuModeRule.resolve(
+                sessionPrefs.gpuMode,
+                kgslUsable = GpuModeRule.isKgslUsable(),
+                maliAvailable = GpuModeRule.isMaliAvailable(),
+            )
         val sessionDisplay =
             SoftwareResolution.forSession(
                 gpu = gpuMode,

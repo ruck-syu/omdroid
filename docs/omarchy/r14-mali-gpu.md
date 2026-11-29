@@ -1,8 +1,9 @@
 # Mali GPU feasibility on the Galaxy Tab S10 Lite
 
-The Arch guest submitted Vulkan work to the Mali-G68 and verified the pixel readback. Zink
-failed at EGL initialization, so the experiment stopped before switching the desktop renderer.
-The installed APK was the tablet profile at `e83c816`, with Graphics set to Auto.
+The first experiment used the tablet profile at `e83c816` with Graphics set to Auto.
+The Arch guest submitted Vulkan work to the Mali-G68 and verified its pixel readback.
+Both original Zink builds failed at EGL initialization. The follow-up established
+native GLES support for Hyprland.
 
 | Gate | Result | Evidence |
 |---|---|---|
@@ -82,6 +83,92 @@ median of the ten one-second `top` intervals after dropping the first sample. A 
 | Hyprland | 9.5% | 346% |
 | cage | 8% | 1% |
 
-The phase 2 and 3 deliverables depend on passing the desktop feasibility gate. The draft
-carries the report and the contract clarification. Graphics selection, the image, and the
-installed APK still use the existing software path on this device.
+## Follow-up A. Native Mali GLES
+
+Libhybris loaded the vendor `libGLES_mali.so` directly from the tablet. Pbuffer and
+surfaceless FBO contexts reported Mali-G68 and OpenGL ES 3.2 r38p1. The following
+medians are from three runs. Each run warmed up for 12 frames and measured 240 frames
+at 1206×754. The textured case drew three bilinearly filtered quads with alpha
+blending and validated the readback. Its BGRA FBO path matches Hyprland's SHM pixel
+format. CPU time sums work across all process threads.
+
+| Workload | llvmpipe wall / CPU | Native Mali wall / CPU |
+|---|---:|---:|
+| Pbuffer clear and RGBA readback | 0.516 s / 1.178 s | 3.664 s / 3.471 s |
+| FBO clear and BGRA readback | 0.381 s / 0.893 s | 1.412 s / 1.202 s |
+| Three textured quads and BGRA FBO readback | 3.546 s / 21.230 s | 1.906 s / 1.480 s |
+
+Native GLES missed the clear-only speed target. The representative textured workload
+was 46% faster in wall time and used 93% less process CPU. That justified testing
+composition with the actual desktop workload.
+
+The driver exposes surfaceless contexts, no-config contexts, DMA-BUF import and
+BGRA texture support. It exposes the Android EGL platform as its default display.
+A process-scoped shim mapped Hyprland's Mesa surfaceless display request onto that
+display and supplied failure returns for three EGL entry points Hyprland resolves
+eagerly (debug registration and two optional DMA-BUF exports). Hyprland and
+Aquamarine ran with their existing SHM allocator and damage-limited readback.
+
+A second cage instance on the same Xlorie root ran the existing Omarchy config,
+bar, wallpaper and Foot benchmark. Hyprland logged `Renderer: Mali-G68`. The screenshot
+showed the bar, wallpaper, cursor and scrolling terminal. At the same 1200×754 mode
+and 60 Hz, median Hyprland CPU was 15% idle and 51% while scrolling. The baseline
+session above measured 9.5% idle and 346% while scrolling. The Mali sample ran with
+the original session idle behind it.
+
+## Follow-up B. Mali-compatible Zink
+
+Built the [Droidspaces-Mali Mesa fork at 1648448c](https://github.com/ravindu644/mesa-mali/tree/1648448c6f319165fe728f13b93cecdc70ea0dcd)
+as a Zink-only ARM64 Mesa 25.0.7. This older Mesa supports operation without
+maintenance5 and robustness2. Its
+[instance-divisor patch](https://github.com/ravindu644/Droidspaces-Mali/blob/main/patches/mesa/0005-zink-advertise-instance-divisors-without-VK_EXT_vert.patch)
+uses Vulkan's core instance input rate when the extension is absent. The GLES
+probe initialized and identified `zink Vulkan 1.3(Mali-G68 (ARM_PROPRIETARY))` and
+OpenGL ES 3.1 through the guest Vulkan bridge. It took 2.785 s wall and 2.337 s CPU
+for 240 BGRA FBO clears and readbacks. The textured test returned
+`[0, 0, 0, 0]` where it expected `[0, 0, 64, 255]` with both RGBA and BGRA readback.
+Mesa also warned about missing `VK_EXT_depth_clip_enable`, `logicOp`,
+`fillModeNonSolid` and `shaderClipDistance`. The wrong pixels block this route at
+the rendering gate.
+
+## Shipped Mali mode on the device
+
+The `mali` GPU mode was installed as an APK and cold-started on the SM-X400 with Graphics set
+to Auto. The host logged `mali-available=true -> mali source=auto`, and the guest logged
+`gpu: Mali GLES preflight renderer=Mali-G68`.
+
+**Hyprland crashed until two fixes were made.** The first integrated build aborted with SIGSEGV
+in `CPopup::at`, reached from `CLayerSurface::onUnmap` and `simulateMouseMovement`. Both times,
+the shell had just rebuilt its layers for a new X root size. Two fixes:
+
+1. **Bionic TLS slots.** On AArch64, bionic keeps TLS slots 2 to 5 at `tpidr_el0 + 16..47`.
+   These are the application, OpenGL context, OpenGL dispatch table and stack-guard slots, and
+   the driver reads and writes them through inline `mrs tpidr_el0` accesses. glibc places the
+   executable's static TLS block at the same address. Hyprland's block is 32 bytes (`PT_TLS`
+   memsz `0x20`, align 8), and `CPopup::at` keeps a `thread_local` vector in it. The driver's
+   context writes corrupted that vector, and the next hit test freed garbage. The bridge now
+   enters every driver call through a wrapper in `rootfs/mali/dispatch.S`. The wrapper:
+   - swaps those four words with a per-thread copy that holds the driver's values;
+   - preserves `x0-x7`, `v0-v7` and four stack argument slots;
+   - swaps the words back on return.
+
+   The bridge's own direct driver calls, and the entry points that `eglGetProcAddress` returns
+   (`rootfs/mali/proc-symbols.h`), go through the same swap. An unwrapped entry point is logged
+   as `gpu: Mali GLES bridge returns unwrapped <name>`.
+2. **Width prediction.** Xlorie's CVT mode rounds the root width down to a multiple of 8.
+   At 175% the host predicted 1206×754, Xlorie settled at 1200×754, and the shell relayout
+   right after start triggered the crash above. `SessionDisplay.xRoot` now mirrors the
+   rounding, so the session starts at its final size.
+
+With both fixes, the session survived the soft keyboard shrinking the root to 1200×401 and
+growing it back. Its log showed no fallback marker and no crash report. Median CPU over ten
+one-second `top` samples, same Foot benchmark, 1200×754 at 60 Hz:
+
+| Mode | Hyprland idle | Hyprland while scrolling |
+|---|---:|---:|
+| software (llvmpipe) | 9.5% | 346% |
+| mali | 19% | 45.5% |
+
+Idle CPU is higher on Mali because each frame still reads back into SHM. Scrolling costs
+87% less CPU. Not yet checked on the device: rotation and folding, external displays, and
+long sessions.

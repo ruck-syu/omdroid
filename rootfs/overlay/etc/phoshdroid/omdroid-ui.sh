@@ -249,7 +249,7 @@ looknfeel_apply() { # mobile|desktop
   local mode="$1" tmp disable_animations=0
   [ -f "$looknfeel" ] || return 0
   if [ "${OMDROID_ANIMATIONS:-0}" != "1" ] &&
-     { [ "$mode" = "mobile" ] || [ "${OMDROID_GPU:-}" = "software" ]; }; then
+     { [ "$mode" = "mobile" ] || [ "${OMDROID_GPU:-}" = "software" ] || [ "${OMDROID_GPU:-}" = "mali" ]; }; then
     disable_animations=1
   fi
   tmp="$(mktemp "$state/looknfeel.lua.XXXXXX")" || return 1

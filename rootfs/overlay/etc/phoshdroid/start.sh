@@ -46,17 +46,16 @@ export LD_LIBRARY_PATH=/etc/phoshdroid/lib:/opt/omarchy-android/mesa/root/usr/li
 # alias here, because the dependency closure cannot be reproduced by hand.
 
 # GPU path (launch-contract section 9). The host resolves the mode and passes
-# OMDROID_GPU=kgsl|software; a manual launch from a shell has no host, so the
-# same probe runs here: a readable and writable /dev/kgsl-3d0 means KGSL, anything
-# else means software (the patched Mesa llvmpipe, slow but it needs no GPU node).
-# OMDROID_GPU_SOURCE says who chose: auto lets session-child.sh retry once in
-# software mode when Hyprland dies at once; setting never changes the mode.
+# OMDROID_GPU=kgsl|mali|software. A manual launch can see the Mali vendor driver
+# only if its PRoot already binds the Android partitions.
 gpu_from=host
 case "${OMDROID_GPU:-}" in
-    kgsl|software) ;;
+    kgsl|mali|software) ;;
     *)
         if [ -r /dev/kgsl-3d0 ] && [ -w /dev/kgsl-3d0 ]; then
             OMDROID_GPU=kgsl
+        elif [ -r /vendor/lib64/egl/libGLES_mali.so ] && [ -r /vendor/lib64/hw/vulkan.mali.so ]; then
+            OMDROID_GPU=mali
         else
             OMDROID_GPU=software
         fi
@@ -66,9 +65,9 @@ case "${OMDROID_GPU:-}" in
 esac
 : "${OMDROID_GPU_SOURCE:=setting}"
 # An earlier attempt of this same launch already fell back (the host retries a
-# session that dies in its first 30 s): do not pay for the failed KGSL start again.
+# session that dies in its first 30 s): do not repeat the failed GPU start.
 # The marker lives in the runtime dir, which the host wipes before every launch.
-if [ "$OMDROID_GPU" = kgsl ] && [ "$OMDROID_GPU_SOURCE" = auto ] \
+if { [ "$OMDROID_GPU" = mali ] || { [ "$OMDROID_GPU" = kgsl ] && [ "$OMDROID_GPU_SOURCE" = auto ]; }; } \
         && [ -e "$XDG_RUNTIME_DIR/omdroid-gpu-fallback" ]; then
     OMDROID_GPU=software
     gpu_from=marker
@@ -91,8 +90,8 @@ export XWAYLAND_NO_GLAMOR=1
 # so GTK_MODULES is not set: gail:atk-bridge would name modules the image does not
 # have). The three switches that used to disable accessibility are gone on purpose.
 export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 ACCESSIBILITY_ENABLED=1
-if [ "$OMDROID_GPU" = software ]; then
-    export OMARCHY_GPU_MODE=software
+if [ "$OMDROID_GPU" != kgsl ]; then
+    export OMARCHY_GPU_MODE="$OMDROID_GPU"
     export MESA_LOADER_DRIVER_OVERRIDE=swrast LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
     unset VK_ICD_FILENAMES FD_KGSL_ENABLE_DMABUF HYPRLAND_ANDROID_DMABUF
 else
