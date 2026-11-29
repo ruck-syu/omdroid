@@ -316,9 +316,11 @@ in the retry shows the session-ended screen as before.
 **Logs.** Host, logcat tag `Phoshdroid`: `gpu: preference=auto kgsl-usable=false -> software
 source=auto`. Guest: the `gpu:` lines above in `/tmp/omarchy-session.log`.
 
-**Not shipped.** virgl (the image has no `virpipe` driver and there is no host-side virgl server) and
-ANGLE on the host are not options, and neither is a Mali, Xclipse or PowerVR hardware path: those
-drivers need a DRM render node the app sandbox does not expose.
+**Shipped hardware support is limited to KGSL.** The image has no `virpipe` driver or Android
+virgl server and has no ANGLE host mode. On the Galaxy Tab S10 Lite, the Android Vulkan driver
+rendered offscreen from the Arch guest through an experimental bridge, but Mesa Zink could
+not initialize EGL on that driver. Auto selects software on that tablet.
+See [the Mali feasibility report](r14-mali-gpu.md).
 
 ## 10. Shared storage (host <-> guest)
 
