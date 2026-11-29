@@ -241,8 +241,8 @@ root to the Android surface. The host passes `OMARCHY_SCALE=1` and writes 1 to t
 which keeps the intended 2× physical size while rasterising a quarter of the native pixels. R11
 phase 6 measured typing CPU at 455 % before and 147 % after, and session PSS at 944 and 545 MB.
 With Auto interface scale on a 240–319 dpi tablet of at least 600 dp short edge, the host instead
-sets `displayScale=150` with guest scale 1. The UI has 1.5× physical size, and the X root uses
-about 44% of the native pixels. An explicit scale of 1, hardware rendering and docked launches
+sets `displayScale=175` with guest scale 1. The UI has 1.75× physical size, and the X root uses
+about 33% of the native pixels. An explicit scale of 1, hardware rendering and docked launches
 use native resolution. The host mirrors Xlorie's integer division in its X-root prediction.
 
 **Guest refresh rate.** Auto targets 60 Hz for software rendering and 120 Hz for KGSL. An explicit

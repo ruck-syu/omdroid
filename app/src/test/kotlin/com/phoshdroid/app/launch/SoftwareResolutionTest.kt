@@ -12,14 +12,14 @@ class SoftwareResolutionTest {
         SoftwareResolution.forSession(gpu, storedScale, densityDpi = 240, shorterWindowEdgePx = 1320, docked = docked)
 
     @Test
-    fun `Galaxy Tab S10 Lite in auto uses a 1408 by 880 root at guest scale 1`() {
+    fun `Galaxy Tab S10 Lite in auto uses a 1206 by 754 root at guest scale 1`() {
         val session = tabletSession()
 
         assertEquals("scaled", session.resolutionMode)
-        assertEquals(150, session.displayScale)
+        assertEquals(175, session.displayScale)
         assertEquals(1, session.guestScale)
-        assertEquals(XGeometry(1408, 880, 0), session.xRoot(XGeometry(2112, 1320, 0)))
-        assertEquals(XGeometry(880, 1408, 0), session.xRoot(XGeometry(1320, 2112, 0)))
+        assertEquals(XGeometry(1206, 754, 0), session.xRoot(XGeometry(2112, 1320, 0)))
+        assertEquals(XGeometry(754, 1206, 0), session.xRoot(XGeometry(1320, 2112, 0)))
     }
 
     @Test
@@ -71,7 +71,7 @@ class SoftwareResolutionTest {
     fun `a scaled root truncates odd dimensions and keeps the bottom gap`() {
         val geometry = XGeometry(2113, 1325, 7)
 
-        assertEquals(XGeometry(1408, 883, 7), tabletSession().xRoot(geometry))
+        assertEquals(XGeometry(1207, 757, 7), tabletSession().xRoot(geometry))
         assertEquals(XGeometry(1056, 662, 7), tabletSession(storedScale = "2").xRoot(geometry))
     }
 }

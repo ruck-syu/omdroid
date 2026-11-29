@@ -20,8 +20,8 @@ object SoftwareResolution {
     /**
      * Xlorie stretches a smaller X root to fill the Android surface and maps touch to it.
      * Software sessions at 2× keep the same logical size by halving the root and using
-     * a guest scale of 1. On medium-density tablets in Auto, 150% keeps the UI at about
-     * 1.5× physical size while llvmpipe draws about 44% of the native pixel count.
+     * a guest scale of 1. On medium-density tablets in Auto, 175% keeps the UI at about
+     * 1.75× physical size while llvmpipe draws about 33% of the native pixel count.
      */
     fun forSession(
         gpu: GpuMode,
@@ -35,7 +35,7 @@ object SoftwareResolution {
         if (gpu != GpuMode.SOFTWARE || docked) return SessionDisplay(displayScale = 100, guestScale = scale)
         if (scale == 2) return SessionDisplay(displayScale = 200, guestScale = 1)
         if (explicitScale == null && UiScale.isMediumDensityTablet(densityDpi, shorterWindowEdgePx)) {
-            return SessionDisplay(displayScale = 150, guestScale = 1)
+            return SessionDisplay(displayScale = 175, guestScale = 1)
         }
         return SessionDisplay(displayScale = 100, guestScale = scale)
     }
