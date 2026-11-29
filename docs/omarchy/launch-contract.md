@@ -707,10 +707,9 @@ keyboard controller is its only reader (`docs/omarchy/ime-text-focus.md` has the
   `1 <content_hint> <content_purpose>` / `0` shape, the same atomic and idempotent rules, and its
   hint/purpose come from the accessible role (`1 0 0` entry/text/document text, `1 0 13` terminal,
   `1 192 8` password text).
-- **Host rule for two files.** Text focus is active when either file says so, and the keyboard rule
-  acts on the combined answer: one producer losing focus while the other holds a field does not hide
-  the keyboard, and the last one losing it does. The reported record prefers the accessibility file
-  when both are active.
+- **Host keyboard timing.** Text focus is active when any producer reports a focused field. The host
+  acts once after that combined focus bit stays stable for 200 ms. Updates to the source, hint or
+  purpose leave the pending deadline in place. The manual keyboard button acts immediately.
 - **Failure.** The sensor stops and leaves `0` when the compositor does not offer the protocol, when
   another input method already holds the seat (one IME per seat, so a guest with `fcitx5` disables
   the sensor), or when the session ends. A lost display connection is retried in place, and the
