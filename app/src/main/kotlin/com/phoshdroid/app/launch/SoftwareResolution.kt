@@ -24,8 +24,8 @@ object SoftwareResolution {
     /**
      * Xlorie stretches a smaller X root to fill the Android surface and maps touch to it.
      * Software sessions at 2× keep the same logical size by halving the root and using
-     * a guest scale of 1. Mali uses the same policy to limit SHM readback and to keep
-     * the resolution appropriate if initialization falls back to llvmpipe.
+     * a guest scale of 1. Medium-density tablets in Auto use a native root with guest
+     * scale 2 on the GPU, or a 175% upscale with guest scale 1 on the CPU.
      */
     fun forSession(
         gpu: GpuMode,
@@ -35,12 +35,16 @@ object SoftwareResolution {
         docked: Boolean,
     ): SessionDisplay {
         val explicitScale = UiScale.parse(storedScale)
-        val scale = explicitScale ?: UiScale.auto(densityDpi, shorterWindowEdgePx)
+        val scale = explicitScale ?: UiScale.auto(
+            densityDpi,
+            shorterWindowEdgePx,
+            gpu = if (docked) GpuMode.SOFTWARE else gpu,
+        )
         if (gpu == GpuMode.KGSL || docked) return SessionDisplay(displayScale = 100, guestScale = scale)
-        if (scale == 2) return SessionDisplay(displayScale = 200, guestScale = 1)
         if (explicitScale == null && UiScale.isMediumDensityTablet(densityDpi, shorterWindowEdgePx)) {
-            return SessionDisplay(displayScale = 175, guestScale = 1)
+            return SessionDisplay(displayScale = if (gpu == GpuMode.MALI) 100 else 175, guestScale = scale)
         }
+        if (scale == 2) return SessionDisplay(displayScale = 200, guestScale = 1)
         return SessionDisplay(displayScale = 100, guestScale = scale)
     }
 }
