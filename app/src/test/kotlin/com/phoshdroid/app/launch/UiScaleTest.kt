@@ -17,8 +17,14 @@ class UiScaleTest {
     }
 
     @Test
-    fun `1920x1200 at 240 resolves to 2`() {
-        assertEquals(2, UiScale.auto(densityDpi = 240, shorterWindowEdgePx = 1200))
+    fun `Galaxy Tab S10 Lite at 240 dpi resolves to 1`() {
+        assertEquals(1, UiScale.auto(densityDpi = 240, shorterWindowEdgePx = 1320))
+    }
+
+    @Test
+    fun `medium density tablet threshold includes exactly 600 dp`() {
+        assertEquals(2, UiScale.auto(densityDpi = 240, shorterWindowEdgePx = 899))
+        assertEquals(1, UiScale.auto(densityDpi = 240, shorterWindowEdgePx = 900))
     }
 
     @Test
@@ -40,6 +46,7 @@ class UiScaleTest {
     fun `a stored choice keeps meaning itself`() {
         assertEquals(1, UiScale.resolve("1", densityDpi = 352, shorterWindowEdgePx = 2136))
         assertEquals(2, UiScale.resolve("2", densityDpi = 160, shorterWindowEdgePx = 800))
+        assertEquals(2, UiScale.resolve("2", densityDpi = 240, shorterWindowEdgePx = 1320))
     }
 
     @Test

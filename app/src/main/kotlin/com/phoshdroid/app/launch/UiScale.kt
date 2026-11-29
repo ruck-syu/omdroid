@@ -5,7 +5,8 @@ package com.phoshdroid.app.launch
  *
  * The user may store `auto`, `1` or `2`; a stored `1`/`2` keeps meaning itself.
  * `auto` picks 2 when the display is at least 240 dpi and its shorter side is
- * at least 720 px (a logical width of 360 at scale 2), else 1.
+ * at least 720 px (a logical width of 360 at scale 2). Displays at 240–319 dpi
+ * with a shorter side of at least 600 dp use 1 to keep more desktop space.
  *
  * Both numbers are the TARGET display's (a3): when the desktop is drawn on a
  * monitor the density is the monitor's density and the shorter side its own,
@@ -20,16 +21,18 @@ object UiScale {
         densityDpi: Int,
         shorterWindowEdgePx: Int,
     ): Int =
-        when (stored?.trim()) {
-            "1" -> 1
-            "2" -> 2
-            else -> auto(densityDpi, shorterWindowEdgePx)
-        }
+        parse(stored) ?: auto(densityDpi, shorterWindowEdgePx)
 
     fun auto(
         densityDpi: Int,
         shorterWindowEdgePx: Int,
-    ): Int = if (densityDpi >= 240 && shorterWindowEdgePx / 2 >= 360) 2 else 1
+    ): Int =
+        if (densityDpi >= 240 && shorterWindowEdgePx >= 720 &&
+            !isMediumDensityTablet(densityDpi, shorterWindowEdgePx)
+        ) 2 else 1
+
+    internal fun isMediumDensityTablet(densityDpi: Int, shorterWindowEdgePx: Int): Boolean =
+        densityDpi in 240 until 320 && DisplayGeometry.hasTabletWidth(densityDpi, shorterWindowEdgePx)
 
     /** `1` or `2` from a stored or file value, else null (fractional and junk values never pass). */
     fun parse(raw: String?): Int? =

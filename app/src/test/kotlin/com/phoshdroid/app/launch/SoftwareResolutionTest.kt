@@ -1,107 +1,77 @@
 package com.phoshdroid.app.launch
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SoftwareResolutionTest {
+    private fun tabletSession(
+        storedScale: String? = "auto",
+        gpu: GpuMode = GpuMode.SOFTWARE,
+        docked: Boolean = false,
+    ): SessionDisplay =
+        SoftwareResolution.forSession(gpu, storedScale, densityDpi = 240, shorterWindowEdgePx = 1320, docked = docked)
 
     @Test
-    fun `software at scale 2 undocked halves`() {
-        assertTrue(SoftwareResolution.shouldScaleHalf(GpuMode.SOFTWARE, scale = 2, docked = false))
+    fun `Galaxy Tab S10 Lite in auto uses a 1408 by 880 root at guest scale 1`() {
+        val session = tabletSession()
+
+        assertEquals("scaled", session.resolutionMode)
+        assertEquals(150, session.displayScale)
+        assertEquals(1, session.guestScale)
+        assertEquals(XGeometry(1408, 880, 0), session.xRoot(XGeometry(2112, 1320, 0)))
+        assertEquals(XGeometry(880, 1408, 0), session.xRoot(XGeometry(1320, 2112, 0)))
     }
 
     @Test
-    fun `kgsl at scale 2 undocked stays native`() {
-        assertFalse(SoftwareResolution.shouldScaleHalf(GpuMode.KGSL, scale = 2, docked = false))
+    fun `stored 1 uses native resolution on a software tablet`() {
+        val session = tabletSession(storedScale = "1")
+        val geometry = XGeometry(2112, 1320, 0)
+
+        assertEquals("native", session.resolutionMode)
+        assertEquals(100, session.displayScale)
+        assertEquals(1, session.guestScale)
+        assertEquals(geometry, session.xRoot(geometry))
     }
 
     @Test
-    fun `software at scale 1 undocked stays native`() {
-        // A 1080p phone at scale 1 has no spare pixels to give back.
-        assertFalse(SoftwareResolution.shouldScaleHalf(GpuMode.SOFTWARE, scale = 1, docked = false))
-    }
+    fun `stored 2 keeps the half resolution software path`() {
+        val session = tabletSession(storedScale = "2")
 
-    @Test
-    fun `software at scale 2 docked stays native`() {
-        // The monitor is a real target and the dock path stays on native at scale 1 (a3).
-        assertFalse(SoftwareResolution.shouldScaleHalf(GpuMode.SOFTWARE, scale = 2, docked = true))
-    }
-
-    @Test
-    fun `a forced software setting counts on an adreno device`() {
-        // The user chose software on a phone whose KGSL node is fine: the guest really is on
-        // llvmpipe, so the half path applies.
-        val gpu = GpuModeRule.resolve(GpuModeRule.SOFTWARE, kgslUsable = true)
-        assertEquals(GpuMode.SOFTWARE, gpu)
-        assertTrue(SoftwareResolution.shouldScaleHalf(gpu, scale = 2, docked = false))
-    }
-
-    @Test
-    fun `auto that resolves to software counts`() {
-        // No usable Adreno node (Mali, Xclipse, PowerVR): auto lands on the CPU rasteriser.
-        val gpu = GpuModeRule.resolve(GpuModeRule.AUTO, kgslUsable = false)
-        assertEquals(GpuMode.SOFTWARE, gpu)
-        assertTrue(SoftwareResolution.shouldScaleHalf(gpu, scale = 2, docked = false))
-    }
-
-    @Test
-    fun `auto that resolves to kgsl stays native`() {
-        val gpu = GpuModeRule.resolve(GpuModeRule.AUTO, kgslUsable = true)
-        assertEquals(GpuMode.KGSL, gpu)
-        assertFalse(SoftwareResolution.shouldScaleHalf(gpu, scale = 2, docked = false))
-    }
-
-    @Test
-    fun `the half path writes scaled at 200 and runs the guest at 1`() {
-        val session = SoftwareResolution.forSession(GpuMode.SOFTWARE, scale = 2, docked = false)
-        assertTrue(session.halfResolution)
         assertEquals("scaled", session.resolutionMode)
         assertEquals(200, session.displayScale)
         assertEquals(1, session.guestScale)
+        assertEquals(XGeometry(1056, 660, 0), session.xRoot(XGeometry(2112, 1320, 0)))
     }
 
     @Test
-    fun `every other case writes native at 100 and keeps the resolved scale`() {
-        listOf(
-            SoftwareResolution.forSession(GpuMode.KGSL, scale = 2, docked = false),
-            SoftwareResolution.forSession(GpuMode.SOFTWARE, scale = 1, docked = false),
-            SoftwareResolution.forSession(GpuMode.SOFTWARE, scale = 2, docked = true),
-        ).forEach { session ->
-            assertFalse(session.halfResolution)
-            assertEquals("native", session.resolutionMode)
-            assertEquals(100, session.displayScale)
-        }
+    fun `a high density phone in auto still uses half resolution in software`() {
         assertEquals(
-            2,
-            SoftwareResolution.forSession(GpuMode.KGSL, scale = 2, docked = false).guestScale,
-        )
-        assertEquals(
-            1,
-            SoftwareResolution.forSession(GpuMode.SOFTWARE, scale = 1, docked = false).guestScale,
-        )
-        assertEquals(
-            2,
-            SoftwareResolution.forSession(GpuMode.SOFTWARE, scale = 2, docked = true).guestScale,
+            SessionDisplay(displayScale = 200, guestScale = 1),
+            SoftwareResolution.forSession(GpuMode.SOFTWARE, "auto", 420, 1080, docked = false),
         )
     }
 
     @Test
-    fun `the predicted root halves each axis`() {
-        // The tablet's real root is 3200x1971; LorieView's width * 100 / 200 gives the same
-        // 985, so the X root the guest starts with is what the scale asks for.
-        val half = SoftwareResolution.xRoot(XGeometry(3200, 1971, 0))
-        assertEquals(XGeometry(1600, 985, 0), half)
+    fun `a software phone at 1 stays native`() {
+        assertEquals(
+            SessionDisplay(displayScale = 100, guestScale = 1),
+            SoftwareResolution.forSession(GpuMode.SOFTWARE, "auto", 160, 720, docked = false),
+        )
     }
 
     @Test
-    fun `an odd side loses the half pixel, as the surface division does`() {
-        assertEquals(XGeometry(1600, 985, 0), SoftwareResolution.xRoot(XGeometry(3201, 1971, 0)))
+    fun `KGSL and docked sessions keep native resolution and the resolved guest scale`() {
+        assertEquals(SessionDisplay(100, 1), tabletSession(gpu = GpuMode.KGSL))
+        assertEquals(SessionDisplay(100, 1), tabletSession(docked = true))
+        assertEquals(SessionDisplay(100, 2), tabletSession(storedScale = "2", gpu = GpuMode.KGSL))
+        assertEquals(SessionDisplay(100, 2), tabletSession(storedScale = "2", docked = true))
     }
 
     @Test
-    fun `the half root keeps the bottom gap`() {
-        assertEquals(XGeometry(1600, 1068, 7), SoftwareResolution.xRoot(XGeometry(3200, 2136, 7)))
+    fun `a scaled root truncates odd dimensions and keeps the bottom gap`() {
+        val geometry = XGeometry(2113, 1325, 7)
+
+        assertEquals(XGeometry(1408, 883, 7), tabletSession().xRoot(geometry))
+        assertEquals(XGeometry(1056, 662, 7), tabletSession(storedScale = "2").xRoot(geometry))
     }
 }

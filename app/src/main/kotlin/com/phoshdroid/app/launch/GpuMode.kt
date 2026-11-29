@@ -12,9 +12,13 @@ import java.io.File
 enum class GpuMode(
     /** The value of `OMDROID_GPU` in the guest environment. */
     val value: String,
+    private val defaultRefreshMhz: Int,
 ) {
-    KGSL("kgsl"),
-    SOFTWARE("software"),
+    KGSL("kgsl", defaultRefreshMhz = 120_000),
+    SOFTWARE("software", defaultRefreshMhz = 60_000);
+
+    /** Continuous guest frame pacing is cheaper at 60 Hz when Mesa renders on the CPU. */
+    fun refreshMhz(userRefreshMhz: Int?): Int = userRefreshMhz ?: defaultRefreshMhz
 }
 
 /**

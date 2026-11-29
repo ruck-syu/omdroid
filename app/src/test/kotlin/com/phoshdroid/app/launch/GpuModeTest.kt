@@ -62,6 +62,21 @@ class GpuModeTest {
     }
 
     @Test
+    fun `automatic refresh uses 60 Hz for software and 120 Hz for KGSL`() {
+        assertEquals(60_000, GpuMode.SOFTWARE.refreshMhz(null))
+        assertEquals(120_000, GpuMode.KGSL.refreshMhz(null))
+    }
+
+    @Test
+    fun `explicit refresh settings override the renderer defaults`() {
+        for (mode in GpuMode.entries) {
+            for (rate in listOf(60_000, 90_000, 120_000)) {
+                assertEquals(rate, mode.refreshMhz(rate))
+            }
+        }
+    }
+
+    @Test
     fun `a readable and writable node is usable`() {
         val node = File(dir, "kgsl-3d0").apply { writeText("") }
 

@@ -24,6 +24,10 @@ data class XGeometry(
  * Nothing is rounded to even here; the guest does that for cage's window.
  */
 object DisplayGeometry {
+    /** Whether the target display's shorter edge is at least 600 dp. */
+    fun hasTabletWidth(densityDpi: Int, shorterEdgePx: Int): Boolean =
+        densityDpi > 0 && shorterEdgePx.toLong() * 160 >= 600L * densityDpi
+
     /**
      * The same prediction for the display the X activity will be drawn on (a3):
      * the display's own real metrics, not the launcher's window.

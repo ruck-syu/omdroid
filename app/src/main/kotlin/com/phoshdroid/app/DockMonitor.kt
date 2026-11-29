@@ -117,7 +117,7 @@ class DockMonitor(
         }
     }
 
-    /** a2/b2: the guest's `~/.config/omdroid/ui` for the current dock state, with the pin rule. */
+    /** The guest's `~/.config/omdroid/ui` for the current display, with the pin rule. */
     private fun applyUiMode(status: DockStatus) {
         val rootfs = guestRootfs()
         if (rootfs == null) {
@@ -126,7 +126,7 @@ class DockMonitor(
         }
         val outcome =
             try {
-                UiModeFile(rootfs).apply(status.docked)
+                UiModeFile(rootfs).apply(status)
             } catch (e: Exception) {
                 Log.w(TAG, "dock: ui write failed: ${e.message}")
                 return

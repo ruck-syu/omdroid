@@ -3,7 +3,7 @@ package com.phoshdroid.app.launch
 import java.io.File
 
 /**
- * How the guest's UI mode follows the dock (a2/b2), and the user's pin.
+ * How the guest's UI mode follows the target display and the user's pin.
  *
  * Two files under `<rootfs>/home/omarchy/.config/omdroid/`, the same directory
  * the guest's `omdroid-ui.sh` reads:
@@ -14,10 +14,9 @@ import java.io.File
  *   or unreadable), `mobile` or `desktop`. While it names a mode the host never
  *   writes `ui` at all, so a hand-chosen mode survives every dock and undock.
  *
- * The rule the host applies is [write]: docked writes `desktop`, undocked writes
- * `mobile`, and nothing is written when the file already says the right thing or
- * the user pinned a mode. Unreadable means `mobile` for both files, matching
- * `omdroid-ui.sh`'s own default.
+ * The host writes `desktop` for a docked display or a built-in tablet, and
+ * `mobile` for a phone. Unreadable display metrics fall back to the phone layout
+ * when undocked. The guest also defaults to `mobile` when launched without the host.
  */
 object UiMode {
     const val AUTO = "auto"
@@ -53,10 +52,13 @@ object UiMode {
     fun write(
         pin: String?,
         current: String?,
-        docked: Boolean,
+        status: DockStatus,
     ): String? {
         if (normalisePin(pin) != AUTO) return null
-        val target = if (docked) DESKTOP else MOBILE
+        val builtin = status.builtin
+        val tablet =
+            builtin != null && DisplayGeometry.hasTabletWidth(builtin.densityDpi, minOf(builtin.width, builtin.height))
+        val target = if (status.docked || tablet) DESKTOP else MOBILE
         return if (normaliseMode(current) == target) null else target
     }
 }
@@ -67,7 +69,7 @@ data class UiModeOutcome(
     val effective: String,
     /** The mode written by this call, or null when nothing was written. */
     val written: String?,
-    /** `pinned`, `unchanged`, `docked` or `undocked`. */
+    /** `pinned`, `unchanged`, `docked`, `tablet` or `undocked`. */
     val reason: String,
 )
 
@@ -86,13 +88,13 @@ class UiModeFile(
     fun current(): String? = read(UiMode.MODE_PATH)
 
     /**
-     * Applies the dock state. Returns what the guest will read and whether this
+     * Applies the display state. Returns what the guest will read and whether this
      * call changed the file, so the launcher can log one line per start.
      */
-    fun apply(docked: Boolean): UiModeOutcome {
+    fun apply(status: DockStatus): UiModeOutcome {
         val pin = pin()
         val current = current()
-        val written = UiMode.write(pin, current, docked)
+        val written = UiMode.write(pin, current, status)
         if (written != null) write(UiMode.MODE_PATH, written)
         // The mode just written wins over the one it replaced: `current` was read
         // before the write (r7 device round: the log said `ui mobile written
@@ -104,7 +106,8 @@ class UiModeFile(
                 ?: UiMode.MOBILE
         val reason =
             when {
-                written != null && docked -> "docked"
+                written != null && status.docked -> "docked"
+                written == UiMode.DESKTOP -> "tablet"
                 written != null -> "undocked"
                 UiMode.normalisePin(pin) != UiMode.AUTO -> "pinned"
                 else -> "unchanged"

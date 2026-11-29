@@ -239,28 +239,30 @@ shell_json_apply() { # mobile|desktop
 }
 
 # ----------------------------------------------------------- Hyprland rules --
-# One marked block appended to the user's looknfeel.lua (additive, never a
-# rewrite of existing lines) and removed whole on desktop.
+# Keep the existing markers so a new session replaces the previous managed
+# block. Desktop drops the mobile rules and keeps the software animation setting.
 
 look_begin='-- >>> omdroid mobile ui >>>'
 look_end='-- <<< omdroid mobile ui <<<'
 
 looknfeel_apply() { # mobile|desktop
-  local mode="$1" tmp
-  if [ "$mode" = "mobile" ]; then
-    if [ ! -f "$looknfeel" ]; then
-      log "no $looknfeel; Hyprland gaps left alone"
-      return 0
-    fi
-    tmp="$(mktemp "$state/looknfeel.lua.XXXXXX")" || return 1
-    awk -v begin="$look_begin" -v end="$look_end" '
-      $0 == begin { skip = 1; next }
-      $0 == end { skip = 0; next }
-      !skip { print }
-    ' "$looknfeel" > "$tmp" || return 1
+  local mode="$1" tmp disable_animations=0
+  [ -f "$looknfeel" ] || return 0
+  if [ "${OMDROID_ANIMATIONS:-0}" != "1" ] &&
+     { [ "$mode" = "mobile" ] || [ "${OMDROID_GPU:-}" = "software" ]; }; then
+    disable_animations=1
+  fi
+  tmp="$(mktemp "$state/looknfeel.lua.XXXXXX")" || return 1
+  awk -v begin="$look_begin" -v end="$look_end" '
+    $0 == begin { skip = 1; next }
+    $0 == end { skip = 0; next }
+    !skip { print }
+  ' "$looknfeel" > "$tmp" || return 1
+  if [ "$mode" = "mobile" ] || [ "$disable_animations" = 1 ]; then
     {
       printf '%s\n' "$look_begin"
-      cat <<'LUA'
+      if [ "$mode" = "mobile" ]; then
+        cat <<'LUA'
 -- Touch-sized, edge to edge: no gaps, no borders, fully opaque windows, and
 -- dialogs centred and capped to the screen. Written by /etc/phoshdroid/omdroid-ui.sh
 -- while ~/.config/omdroid/ui says mobile (or is absent).
@@ -277,31 +279,24 @@ hl.window_rule({
   max_size = { "(monitor_w)", "(monitor_h)" },
 })
 LUA
-      if [ "${OMDROID_ANIMATIONS:-0}" != "1" ]; then
+      fi
+      if [ "$disable_animations" = 1 ]; then
         cat <<'LUA'
--- No animations in the mobile UI: each transition is one frame instead of a
--- dozen full-damage frames on a CPU-rendered shell. Put OMDROID_ANIMATIONS=1
--- in ~/.config/omdroid/session.env to keep the Omarchy animations.
+-- Skip animated transitions in mobile and software sessions.
+-- Set OMDROID_ANIMATIONS=1 in ~/.config/omdroid/session.env to enable them.
 hl.config({ animations = { enabled = false } })
 LUA
       fi
       printf '%s\n' "$look_end"
     } >> "$tmp"
-    mv -f "$tmp" "$looknfeel"
-    log "looknfeel.lua: mobile rules in place"
+  fi
+  mv -f "$tmp" "$looknfeel" || return 1
+  if [ "$mode" = "mobile" ] || [ "$disable_animations" = 1 ]; then
     sha256sum "$looknfeel" | awk '{print $1}' > "$state/looknfeel.sha256" 2>/dev/null
   else
-    [ -f "$looknfeel" ] || return 0
-    tmp="$(mktemp "$state/looknfeel.lua.XXXXXX")" || return 1
-    awk -v begin="$look_begin" -v end="$look_end" '
-      $0 == begin { skip = 1; next }
-      $0 == end { skip = 0; next }
-      !skip { print }
-    ' "$looknfeel" > "$tmp" || return 1
-    mv -f "$tmp" "$looknfeel"
     rm -f "$state/looknfeel.sha256"
-    log "looknfeel.lua: mobile rules removed"
   fi
+  log "looknfeel.lua: mode=$mode disable_animations=$disable_animations"
 }
 
 # ------------------------------------------------------------- plugin links --

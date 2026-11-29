@@ -5,7 +5,8 @@
 # omdroid-ui.sh against it with OMDROID_ROOT, then proves:
 #   - mobile writes the block, disables animations, and is idempotent
 #   - luac -p accepts the result
-#   - desktop restores the original bytes (sha256)
+#   - software desktop retains the animation setting without the mobile layout
+#   - desktop without that setting restores the original bytes (sha256)
 #   - OMDROID_ANIMATIONS=1 (on the command line, or in session.env, which the
 #     script reads itself) keeps the animations
 #
@@ -71,6 +72,21 @@ check "mobile applied twice is byte-identical" "$first" "$(sum)"
 run_ui desktop
 check "desktop restores the original bytes" "$orig" "$(sum)"
 if grep -q 'omdroid mobile ui' "$look"; then echo "FAIL desktop left the marker block"; fail=1; else echo "PASS desktop leaves no marker block"; fi
+
+# --- software desktop keeps the animation setting, then KGSL restores the file
+run_ui mobile OMDROID_GPU=software
+run_ui desktop OMDROID_GPU=software
+if has_animations && ! grep -q 'Touch-sized, edge to edge' "$look" && "$luac" -p "$look"; then
+  echo "PASS software desktop disables animations and removes mobile rules"
+else
+  echo "FAIL software desktop looknfeel.lua"
+  fail=1
+fi
+run_ui desktop OMDROID_GPU=software OMDROID_ANIMATIONS=1
+check "software desktop animation opt-in restores the original bytes" "$orig" "$(sum)"
+run_ui desktop OMDROID_GPU=software
+run_ui desktop OMDROID_GPU=kgsl
+check "KGSL desktop restores the original bytes" "$orig" "$(sum)"
 
 # --- OMDROID_ANIMATIONS=1 overrides on the command line
 run_ui mobile OMDROID_ANIMATIONS=1

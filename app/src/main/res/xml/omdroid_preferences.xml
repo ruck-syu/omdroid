@@ -12,10 +12,10 @@
 
         <ListPreference
             app:key="refresh_mhz"
-            app:title="Panel Refresh"
+            app:title="Guest Refresh Rate"
             app:entries="@array/refresh_entries"
             app:entryValues="@array/refresh_values"
-            app:defaultValue="120000" />
+            app:defaultValue="auto" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Graphics">

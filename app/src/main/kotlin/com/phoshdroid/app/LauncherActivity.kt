@@ -38,7 +38,6 @@ import com.phoshdroid.app.launch.ReadyDecision
 import com.phoshdroid.app.launch.SessionPrep
 import com.phoshdroid.app.launch.SoftwareResolution
 import com.phoshdroid.app.launch.UiModeFile
-import com.phoshdroid.app.launch.UiScale
 import com.phoshdroid.app.launch.UiScaleFile
 import com.phoshdroid.app.launch.XGeometry
 import com.phoshdroid.app.proot.ProotCommandBuilder
@@ -601,29 +600,19 @@ class LauncherActivity : AppCompatActivity() {
         // prediction below reads back, so the two agree.
         val dock = dockStatus()
         android.util.Log.i("Phoshdroid", DockState.logLine(dock))
-        // The predicted X root is computed before the Termux:X11 preferences because the
-        // software half-resolution rule needs the window the session will be shown in (its
-        // scale is resolved from that window). One prediction feeds XLORIE_WIDTH/HEIGHT, the
-        // guest's OMARCHY_OUTPUT_* hint and MainActivity's bottom margin (contract section 1).
+        // Determine the target window before choosing the Xlorie resolution and guest scale.
         geometry = computeGeometry()
-        // One display decision per session (SoftwareResolution): the GPU path the guest will
-        // actually rasterise on, the resolved UI scale, and the dock state. The Termux:X11
-        // preferences, the predicted X root, OMARCHY_SCALE and the live ui-scale file all read
-        // this one answer, so they cannot disagree.
         val sessionPrefs = PhoshdroidPreferences(this)
         val gpuMode = GpuModeRule.resolve(sessionPrefs.gpuMode, GpuModeRule.isKgslUsable())
         val sessionDisplay =
             SoftwareResolution.forSession(
                 gpu = gpuMode,
-                scale =
-                    UiScale.resolve(
-                        sessionPrefs.uiScale,
-                        targetDensityDpi(dock),
-                        minOf(winWidth, winHeight),
-                    ),
+                storedScale = sessionPrefs.uiScale,
+                densityDpi = targetDensityDpi(dock),
+                shorterWindowEdgePx = minOf(winWidth, winHeight),
                 docked = dock.docked,
             )
-        if (sessionDisplay.halfResolution) geometry = SoftwareResolution.xRoot(geometry)
+        geometry = sessionDisplay.xRoot(geometry)
         logLaunch(
             "display-mode ${sessionDisplay.resolutionMode} scale=${sessionDisplay.displayScale} " +
                 "gpu=${gpuMode.value} guest-scale=${sessionDisplay.guestScale} " +
@@ -633,11 +622,6 @@ class LauncherActivity : AppCompatActivity() {
             .getDefaultSharedPreferences(this)
             .edit()
             .putString("touchMode", "3")
-            // Software GPU mode rasterises on the CPU, so an undocked scale-2 session draws at
-            // half each axis and Xlorie upscales the texture to the surface (a quarter of the
-            // pixels for the same desktop; docs/omarchy/r11-memory.md). Every other case — the
-            // GPU path, scale 1, a docked monitor — keeps the native root. The guest agrees
-            // through OMARCHY_SCALE and the ui-scale file below.
             // displayResolutionMode is a ListPreference (a String); displayScale is an
             // IntPreference, and writing it as a string is a ClassCastException at the first
             // surface change (Prefs.java: displayScale = new IntPreference(..., 100)).
@@ -714,9 +698,7 @@ class LauncherActivity : AppCompatActivity() {
         SessionPrep(tmpDir).prepare(keepXServer = xServerStarted).forEach {
             android.util.Log.i("Phoshdroid", "launch: removed stale $it")
         }
-        // The predicted X root size, decided above with the Termux:X11 preferences (halved on
-        // the software half-resolution path). ProotService needs the same numbers for the
-        // guest's OMARCHY_OUTPUT_* env.
+        // ProotService needs the same X root prediction for the guest's OMARCHY_OUTPUT_* env.
         val launchWidth = geometry.width
         val launchHeight = geometry.height
 
@@ -742,15 +724,9 @@ class LauncherActivity : AppCompatActivity() {
         // Start the guest while the user still sees this loading screen
         // (logo + "Starting desktop…").
         android.util.Log.e("Phoshdroid", "Starting ProotService...")
-        // a2: the guest UI mode for this session, written before start.sh reads it
-        // (omdroid-ui.sh runs once per session). The pin rule lives in UiMode: a
-        // pinned mode is never overwritten.
-        val ui = UiModeFile(rootfsDir).apply(dock.docked)
+        // Write the display's default UI mode before start.sh reads it. UiMode honours the pin.
+        val ui = UiModeFile(rootfsDir).apply(dock)
         logLaunch("ui ${ui.effective} ${ui.reason}")
-        // The scale of the display the desktop will be on (a3) unless the user chose one
-        // (contract section 4). Software half resolution keeps the same desktop and runs the
-        // guest at scale 1 (SoftwareResolution), so OMARCHY_SCALE, this file and the Xlorie
-        // preferences all carry the decision taken above.
         val sessionScale = sessionDisplay.guestScale
         // F6: the same number goes into the guest's live scale file, so the watcher's
         // baseline is what monitors.lua uses at start and only a later dock change moves it.
@@ -761,7 +737,7 @@ class LauncherActivity : AppCompatActivity() {
                 null
             }
         logLaunch(
-            "ui-scale $sessionScale half=${sessionDisplay.halfResolution} " +
+            "ui-scale $sessionScale display-scale=${sessionDisplay.displayScale} " +
                 "${if (scaleOutcome?.written == true) "written" else "kept"}",
         )
         val launchStartedAtMs = System.currentTimeMillis()

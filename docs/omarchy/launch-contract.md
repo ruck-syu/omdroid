@@ -54,9 +54,11 @@ still open. The host does not kill or restart the session because the display si
 
 ## 4. Scale
 
-`OMARCHY_SCALE` is `1` or `2` (integers). The host picks it from the display density unless the
-user chose one. Fractional scales are out of scope until the guest round reports which values
-this Hyprland build accepts.
+`OMARCHY_SCALE` is `1` or `2` (integers). The host uses the user's explicit choice or resolves
+Auto from the target display. Auto picks 2 at 240 dpi or higher and a shorter edge of at least
+720 px, except for displays at 240–319 dpi with a shorter edge of at least 600 dp, which use 1.
+The host can reduce the X root and use guest scale 1 to achieve the intended physical size
+in software mode (section 9).
 
 **The live scale (R11)** is a separate host-owned file; see section 12.
 
@@ -133,9 +135,11 @@ on its own (a charging stand sets it, and flipping the phone to the desktop layo
 attached would be a regression). Input devices are reported, never a trigger.
 
 **The UI mode file.** The host owns `~/.config/omdroid/ui` in the guest
-(`<rootfs>/home/omarchy/.config/omdroid/ui`) and writes `desktop` while docked, `mobile` when not,
-at two moments: before a session starts (before `start.sh` runs `omdroid-ui.sh`) and on a dock
-change while one runs. It writes nothing when the file already holds that mode.
+(`<rootfs>/home/omarchy/.config/omdroid/ui`). Auto writes `desktop` for an external display or a
+built-in display whose shorter edge is at least 600 dp at its reported density. It writes
+`mobile` for a smaller or unreadable built-in display. The host applies the rule before
+`start.sh` runs `omdroid-ui.sh` for a new session and again on each dock change. It writes
+nothing when the file already holds that mode.
 
 **The pin.** `~/.config/omdroid/ui-pin`, in the same directory, holds the user's choice: `auto`
 (the default when the file is missing or unreadable), `mobile` or `desktop`. While it names a mode
@@ -144,7 +148,7 @@ the host never writes `ui` at all, so a hand-chosen mode survives every dock and
 ```bash
 echo desktop > ~/.config/omdroid/ui-pin   # keep the stock desktop UI, even on the phone
 echo mobile  > ~/.config/omdroid/ui-pin   # keep the phone UI, even on the monitor
-echo auto    > ~/.config/omdroid/ui-pin   # follow the dock again
+echo auto    > ~/.config/omdroid/ui-pin   # follow the target display again
 ```
 
 The guest applies the pin itself: `omdroid-ui.sh` and `omarchy-watch.py` use `ui-pin` while it
@@ -231,14 +235,21 @@ Mesa driver Hyprland's EGL context uses.
 | `kgsl` | the patched Mesa's `kgsl` Gallium driver (freedreno on the Adreno through `/dev/kgsl-3d0`) | a Qualcomm Adreno phone | GPU |
 | `software` | the same Mesa's `llvmpipe` (`swrast`) on the CPU | nothing; any phone | slow, measured per device |
 
-**Software mode renders at half resolution.** When the GPU path resolves to `software`, the host also
-halves the X root and asks Xlorie to upscale: Termux:X11's `displayResolutionMode=scaled` with
-`displayScale=200`, the guest at `OMARCHY_SCALE=1` and the same value in the ui-scale file, so the
-logical desktop is unchanged while the CPU rasterises a quarter of the pixels. Measured on the tablet
-(R11 phase 6, before the host wired it): typing CPU 455 % to 147 %, Hyprland PSS -254 MB, session PSS
-944 to 545 MB. The rule lives in `launch/SoftwareResolution.kt` and is deliberately narrow: `software`
-plus scale 2 plus undocked. A docked session stays native at scale 1, and a scale-1 session has
-nothing to halve.
+**Software render resolution.** In an undocked software session, a resolved scale of 2 sets
+Termux:X11 to `displayResolutionMode=scaled` and `displayScale=200`. Xlorie upscales the half-size
+root to the Android surface. The host passes `OMARCHY_SCALE=1` and writes 1 to the live ui-scale file,
+which keeps the intended 2× physical size while rasterising a quarter of the native pixels. R11
+phase 6 measured typing CPU at 455 % before and 147 % after, and session PSS at 944 and 545 MB.
+With Auto interface scale on a 240–319 dpi tablet of at least 600 dp short edge, the host instead
+sets `displayScale=150` with guest scale 1. The UI has 1.5× physical size, and the X root uses
+about 44% of the native pixels. An explicit scale of 1, hardware rendering and docked launches
+use native resolution. The host mirrors Xlorie's integer division in its X-root prediction.
+
+**Guest refresh rate.** Auto targets 60 Hz for software rendering and 120 Hz for KGSL. An explicit
+60, 90 or 120 Hz setting overrides that default. The host passes the selected rate in millihertz
+to the guest as `OMARCHY_REFRESH_MHZ` and `AQ_WAYLAND_REFRESH_MHZ`.
+The managed Hyprland config disables animations in software sessions, including desktop mode.
+`OMDROID_ANIMATIONS=1` in `~/.config/omdroid/session.env` opts back in.
 
 **The Xlorie renderer path.** `rendererTestCapabilities()` (`termux-x11/.../lorie/renderer.c`) picks
 between the zero-copy `AHardwareBuffer` + `EGLImageKHR` path and the ashmem upload path. It runs from
@@ -404,8 +415,9 @@ display the desktop is on now is the host-owned file `~/.config/omdroid/ui-scale
 (`<rootfs>/home/omarchy/.config/omdroid/ui-scale`): one line, `1` or `2`, written atomically next to
 the `ui` mode file. The host resolves it the same way as the start-time value, for the TARGET display
 (`UiScale.forDisplay`: the user's `ui_scale` setting wins, else `auto` from that display's own density
-and shorter edge) and writes it before every session start and on every dock change, before the mode
-file. An explicit numeric `local omarchy_monitor_scale = ...` saved by the desktop Display panel
+and shorter edge). For a new session using scaled Xlorie output, the host writes the guest scale
+after selecting the Xlorie resolution (section 9). The file is written before each session start
+and updated before the mode file on dock changes. An explicit numeric `local omarchy_monitor_scale = ...` saved by the desktop Display panel
 in `~/.config/hypr/monitors.lua` takes precedence over this automatic host value. The watcher reads
 only that literal (1 through 4, including fractional choices); it never evaluates Lua. The default
 environment-based declaration keeps following the host. This lets the panel's selected scale
