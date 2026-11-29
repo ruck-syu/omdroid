@@ -243,7 +243,7 @@ phase 6 measured typing CPU at 455 % before and 147 % after, and session PSS at 
 With Auto interface scale on a 240–319 dpi tablet of at least 600 dp short edge, the host instead
 sets `displayScale=175` with guest scale 1. The UI has 1.75× physical size, and the X root uses
 about 33% of the native pixels. An explicit scale of 1, KGSL and docked launches
-use native resolution. The host mirrors Xlorie's integer division in its X-root prediction.
+use native resolution. The host mirrors Xlorie's integer division in its X-root prediction, and Xlorie's CVT mode, which rounds the width down to a multiple of 8.
 
 **Guest refresh rate.** Auto targets 60 Hz for Mali and software and 120 Hz for KGSL. An explicit
 60, 90 or 120 Hz setting overrides that default. The host passes the selected rate in millihertz
