@@ -56,9 +56,10 @@ still open. The host does not kill or restart the session because the display si
 
 `OMARCHY_SCALE` is `1` or `2` (integers). The host uses the user's explicit choice or resolves
 Auto from the target display. Auto picks 2 at 240 dpi or higher and a shorter edge of at least
-720 px, except for displays at 240–319 dpi with a shorter edge of at least 600 dp, which use 1.
-The host can reduce the X root and use guest scale 1 to achieve the intended physical size
-in software mode (section 9).
+720 px. On a built-in display at 240–319 dpi with a shorter edge of at least 600 dp, Auto
+uses guest scale 2 with a native X root in Mali and KGSL mode. In software mode it uses
+guest scale 1 and a 175% Xlorie upscale (section 9). External displays in this density
+and size range use guest scale 1 in Auto.
 
 **The live scale (R11)** is a separate host-owned file; see section 12.
 
@@ -235,15 +236,18 @@ and cage on the Xlorie display.
 | `mali` | Android's native Mali GLES through libhybris | readable Mali vendor libraries and a working surfaceless GLES 3 context | GPU composition with SHM readback |
 | `software` | the same Mesa's `llvmpipe` (`swrast`) on the CPU | nothing; any phone | slow, measured per device |
 
-**Mali and software render resolution.** In an undocked Mali or software session, a resolved scale of 2 sets
+**Render resolution.** When Interface Scale is Auto on a built-in 240–319 dpi tablet with a
+shorter edge of at least 600 dp, Mali and KGSL use native resolution (`displayScale=100`)
+and pass `OMARCHY_SCALE=2`. Software uses `displayScale=175` with guest scale 1.
+The UI then has 1.75× physical size and the X root uses about 33% of the native pixels.
+
+For other undocked Mali or software sessions, a resolved scale of 2 sets
 Termux:X11 to `displayResolutionMode=scaled` and `displayScale=200`. Xlorie upscales the half-size
 root to the Android surface. The host passes `OMARCHY_SCALE=1` and writes 1 to the live ui-scale file,
 which keeps the intended 2× physical size while rasterising a quarter of the native pixels. R11
 phase 6 measured typing CPU at 455 % before and 147 % after, and session PSS at 944 and 545 MB.
-With Auto interface scale on a 240–319 dpi tablet of at least 600 dp short edge, the host instead
-sets `displayScale=175` with guest scale 1. The UI has 1.75× physical size, and the X root uses
-about 33% of the native pixels. An explicit scale of 1, KGSL and docked launches
-use native resolution. The host mirrors Xlorie's integer division in its X-root prediction, and Xlorie's CVT mode, which rounds the width down to a multiple of 8.
+An explicit scale of 1, KGSL and docked launches use native resolution. The host mirrors
+Xlorie's integer division and its CVT mode, which rounds the width down to a multiple of 8.
 
 **Guest refresh rate.** Auto targets 60 Hz for Mali and software and 120 Hz for KGSL. An explicit
 60, 90 or 120 Hz setting overrides that default. The host passes the selected rate in millihertz
@@ -302,7 +306,9 @@ instance and shell. A requested stop or clean exit ends the session. An explicit
 or `OMDROID_GPU_FALLBACK=0` disables the existing KGSL retry.
 
 Both Mali fallback paths leave `$XDG_RUNTIME_DIR/omdroid-gpu-fallback`, as does Auto KGSL.
-The next cold launch clears the runtime directory.
+An in-session software fallback inherits the Xlorie resolution and scale chosen at launch.
+A cold launch with Graphics set to Software applies the software resolution policy and clears
+the runtime directory.
 
 **With the host's retry.** `SessionExit.shouldRetry` restarts a guest that exits non-zero inside its
 first 30 s, once. The two retries do not stack on the same failure: the guest's own fallback runs
@@ -413,7 +419,8 @@ display the desktop is on now is the host-owned file `~/.config/omdroid/ui-scale
 (`<rootfs>/home/omarchy/.config/omdroid/ui-scale`): one line, `1` or `2`, written atomically next to
 the `ui` mode file. The host resolves it the same way as the start-time value, for the TARGET display
 (`UiScale.forDisplay`: the user's `ui_scale` setting wins, else `auto` from that display's own density
-and shorter edge). For a new session using scaled Xlorie output, the host writes the guest scale
+and shorter edge, including the GPU tablet rule when undocked). For a new session using scaled
+Xlorie output, the host writes the guest scale
 after selecting the Xlorie resolution (section 9). The file is written before each session start
 and updated before the mode file on dock changes. An explicit numeric `local omarchy_monitor_scale = ...` saved by the desktop Display panel
 in `~/.config/hypr/monitors.lua` takes precedence over this automatic host value. The watcher reads
@@ -700,10 +707,9 @@ keyboard controller is its only reader (`docs/omarchy/ime-text-focus.md` has the
   `1 <content_hint> <content_purpose>` / `0` shape, the same atomic and idempotent rules, and its
   hint/purpose come from the accessible role (`1 0 0` entry/text/document text, `1 0 13` terminal,
   `1 192 8` password text).
-- **Host rule for two files.** Text focus is active when either file says so, and the keyboard rule
-  acts on the combined answer: one producer losing focus while the other holds a field does not hide
-  the keyboard, and the last one losing it does. The reported record prefers the accessibility file
-  when both are active.
+- **Host keyboard timing.** Text focus is active when any producer reports a focused field. The host
+  acts once after that combined focus bit stays stable for 200 ms. Updates to the source, hint or
+  purpose leave the pending deadline in place. The manual keyboard button acts immediately.
 - **Failure.** The sensor stops and leaves `0` when the compositor does not offer the protocol, when
   another input method already holds the seat (one IME per seat, so a guest with `fcitx5` disables
   the sensor), or when the session ends. A lost display connection is retried in place, and the

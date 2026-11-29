@@ -3,6 +3,7 @@ package com.phoshdroid.app.ime
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.io.File
 
 /**
@@ -19,11 +20,8 @@ import java.io.File
  * and [TextFocusState] combines them: any one holding a field means text focus. A read therefore
  * always reads all three, so a `0` in one can never mask a `1` in another.
  *
- * Events arrive in bursts — one write fires `MODIFY` and then a close, an atomic replace fires
- * `CREATE` and `MOVED_TO` — so each event restarts a [debounceMs] timer and only the timer's
- * expiry reads the files. A focus bounce (a popup that takes focus for a frame while the field
- * the user is in still has it) therefore settles before the keyboard moves, and the keyboard
- * moves once per real change rather than once per inotify event.
+ * [ImeFocusDebounce] waits for the combined focus bit to settle. Updates to a source or content
+ * hint can arrive during that wait without moving the deadline.
  *
  * [onFocus] runs on the main thread: it ends in `InputMethodManager` calls and view focus,
  * which belong there. [stop] is safe to call twice and is what the session's end does.
@@ -31,15 +29,21 @@ import java.io.File
 class TextFocusWatcher(
     private val dir: File,
     private val onFocus: (TextFocusState) -> Unit,
-    private val debounceMs: Long = DEBOUNCE_MS,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var observer: FileObserver? = null
+    private var debounce = ImeFocusDebounce()
 
-    private val read =
-        Runnable {
-            onFocus(readState(dir))
-        }
+    private val read = Runnable { readFocus() }
+
+    private fun readFocus() {
+        val state = readState(dir)
+        val previouslySettled = debounce.settled
+        debounce = debounce.observe(state.field, SystemClock.uptimeMillis())
+        handler.removeCallbacks(read)
+        debounce.checkAtMs?.let { handler.postAtTime(read, it) }
+        if (debounce.settled != previouslySettled) onFocus(state)
+    }
 
     fun start() {
         stop()
@@ -53,7 +57,12 @@ class TextFocusWatcher(
                     event: Int,
                     path: String?,
                 ) {
-                    if (path in FILES) handler.post { schedule() }
+                    if (path in FILES) {
+                        val source = this
+                        handler.post {
+                            if (observer === source) readFocus()
+                        }
+                    }
                 }
             }
         watching.startWatching()
@@ -64,11 +73,7 @@ class TextFocusWatcher(
         observer?.stopWatching()
         observer = null
         handler.removeCallbacks(read)
-    }
-
-    private fun schedule() {
-        handler.removeCallbacks(read)
-        handler.postDelayed(read, debounceMs)
+        debounce = ImeFocusDebounce()
     }
 
     companion object {
@@ -82,9 +87,6 @@ class TextFocusWatcher(
         const val CURSOR_FILE = "omdroid-text-focus-cursor"
 
         private val FILES = setOf(FILE, A11Y_FILE, CURSOR_FILE)
-
-        /** Long enough to swallow one burst of inotify events, short enough to feel instant. */
-        const val DEBOUNCE_MS = 200L
 
         internal fun readState(dir: File): TextFocusState =
             TextFocusState(
