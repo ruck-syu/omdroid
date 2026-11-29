@@ -256,6 +256,8 @@ looknfeel_apply() { # mobile|desktop
   awk -v begin="$look_begin" -v end="$look_end" '
     $0 == begin { skip = 1; next }
     $0 == end { skip = 0; next }
+    # Remove the legacy image line that sends desktop apps to the Xlorie root.
+    $0 == "hl.env(\"DISPLAY\", \":0\")" { next }
     !skip { print }
   ' "$looknfeel" > "$tmp" || return 1
   if [ "$mode" = "mobile" ] || [ "$disable_animations" = 1 ]; then

@@ -19,29 +19,27 @@
 # `Exec=brave %U`, the Omarchy menu, omarchy-launch-browser and a plain `brave` in a
 # terminal all get the flags.
 #
-# Electron apps are a separate case: they honour ELECTRON_DISABLE_SANDBOX=1 from the
-# session environment rather than a wrapper, and the image has none installed.
-#
-# Software GPU mode. The image's ~/.config/chromium-flags.conf asks for ANGLE on Vulkan
-# (--use-angle=vulkan plus the Vulkan features), which is the Adreno path: it needs the
-# freedreno ICD. In software mode (OMDROID_GPU=software, launch-contract.md section 9)
-# VK_ICD_FILENAMES is unset and the image has no lavapipe, so that request cannot be met:
-# the GPU process fails EGL initialisation and exits, and the browser runs without one,
-# so without WebGL. When the browser's flags file makes that request, this launcher
-# answers with ANGLE on GLES, which Mesa llvmpipe serves, and turns GPU compositing off:
-# drawing every frame through llvmpipe costs frame rate that the software compositor does
-# not. The real launcher puts the file's flags before its arguments and Chromium keeps
-# the last value of a switch, so the order is: flags file, then these, then the caller,
-# who can still choose otherwise. A browser whose flags file does not ask for Vulkan is
-# left exactly as before. The flags files are read one switch per line, the shape the
-# image's file has; a --use-angle placed mid-line is not seen.
+# The image forces ANGLE on Vulkan for its original Adreno/X11 path. The freedreno
+# ICD is unavailable in software and Mali modes, and the bundled Chromium rejects
+# Vulkan on Wayland. Use stock guest Mesa for these launches: the Android-patched
+# Mesa crashes Ozone's GLES GPU process. Software compositing avoids rendering the
+# whole page through llvmpipe while leaving the GPU process available for WebGL.
+# The package launcher puts its flags file first and the caller's arguments are last.
+# Read --use-angle from the flags files in their one-switch-per-line format.
 #
 # OMDROID_COMPLETE_ETC and OMDROID_COMPLETE_USRBIN stand in for /etc and /usr/bin, like
 # the other OMDROID_COMPLETE_* overrides, so complete-hook-test.sh can run the launcher
 # against fake browsers. Nothing in a session sets them.
 name=${0##*/}
+platform=(--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3)
+if [ "$name" = chromium ] && [ "${OMDROID_CHROMIUM_WAYLAND:-1}" = 0 ]; then
+    platform=()
+fi
 gl=()
-if [ "${OMDROID_GPU:-}" = software ]; then
+mode=${OMDROID_GPU:-}
+if [ "$mode" = software ] || [ "$mode" = mali ] || { [ "$mode" = kgsl ] && [ "${#platform[@]}" -ne 0 ]; }; then
+    unset LD_LIBRARY_PATH MESA_LOADER_DRIVER_OVERRIDE VK_ICD_FILENAMES FD_KGSL_ENABLE_DMABUF
+    export LIBGL_DRIVERS_PATH=/usr/lib/dri LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
     angle=$(cat "${OMDROID_COMPLETE_ETC:-/etc}/$name-flags.conf" \
         "${XDG_CONFIG_HOME:-$HOME/.config}/$name-flags.conf" 2> /dev/null \
         | sed -n 's/^[[:space:]]*--use-angle=\([^[:space:]]*\).*/\1/p' | tail -n 1)
@@ -51,5 +49,6 @@ exec "${OMDROID_COMPLETE_USRBIN:-/usr/bin}/$name" \
     --no-sandbox \
     --disable-dev-shm-usage \
     --password-store=basic \
+    "${platform[@]}" \
     "${gl[@]}" \
     "$@"

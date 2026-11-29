@@ -31,6 +31,17 @@ export OMDROID_COMPLETE_USRBIN=$T/usrbin OMDROID_COMPLETE_APPS_SRC=$T/apps-src O
 unset XDG_CONFIG_HOME OMDROID_GPU
 export OMDROID_COMPLETE_LOG=$T/hook.log OMDROID_HOST_DIR=$T/host OMDROID_SESSION_WAIT_DS=8
 mkdir -p "$HOME/.config/hypr" "$HOME/.config/omarchy/extensions"
+cat > "$HOME/.config/chromium-flags.conf" <<'FLAGS'
+# image defaults
+--ozone-platform=x11
+--ozone-platform-hint=x11
+--enable-features=TouchpadOverscrollHistoryNavigation,Vulkan,VulkanFromANGLE,DefaultANGLEVulkan
+--use-gl=angle
+--use-angle=vulkan
+FLAGS
+CHROMIUM_FLAGS=$HOME/.config/chromium-flags.conf
+BRAVE_FLAGS=$HOME/.config/brave-flags.conf
+cp "$CHROMIUM_FLAGS" "$T/chromium.orig"
 printf -- '-- user looknfeel\nhl.config({ general = { gaps_in = 3 } })\n' > "$HOME/.config/hypr/looknfeel.lua"
 LOOK=$HOME/.config/hypr/looknfeel.lua; cp "$LOOK" "$T/look.orig"
 mkdir -p "$HOME/.config/omarchy/extensions" "$T/bin" "$T/omarchy-bin" "$T/host" "$T/stubs"
@@ -68,8 +79,18 @@ check "agents: launcher linked without granting execution consent" "[ \"\$(readl
 check "agents: unsupported image reports failure through the session logger" "grep -q '^complete: agents: apply incomplete' $T/hook.log && grep -q '^complete: agents: kept bin/omarchy-agent:.*expected original sha256' $T/hook.out"
 check "default: the stay-awake flag is created and recorded as ours" "[ -e $FLAG ] && [ \"\$(cat $REC)\" = created ]"
 check "default: the menu block is in the extension" "grep -q 'omdroid:begin' $EXTF"
+check "browser: the Chromium flags choose Wayland and text-input v3 by default" "grep -qx -- '--ozone-platform=wayland' $CHROMIUM_FLAGS && grep -qx -- '--enable-wayland-ime' $CHROMIUM_FLAGS && grep -qx -- '--wayland-text-input-version=3' $CHROMIUM_FLAGS && ! grep -q '^--ozone-.*=x11' $CHROMIUM_FLAGS"
+check "browser: Wayland keeps the image's non-Vulkan feature" "grep -qx -- '--enable-features=TouchpadOverscrollHistoryNavigation' $CHROMIUM_FLAGS && ! grep -q '^--enable-features=.*Vulkan' $CHROMIUM_FLAGS"
+check "browser: Brave's package flags choose Wayland and text input" "grep -qx -- '--ozone-platform=wayland' $BRAVE_FLAGS && grep -qx -- '--enable-wayland-ime' $BRAVE_FLAGS"
+cp "$CHROMIUM_FLAGS" "$T/chromium.wayland"
 hook OMDROID_X=1
 check "second run changes nothing (idempotent)" "[ \"\$(cat $REC)\" = created ] && [ \$(grep -c 'omdroid:begin' $EXTF) = 1 ]"
+check "browser: the Wayland flags are idempotent" "cmp -s $CHROMIUM_FLAGS $T/chromium.wayland"
+hook OMDROID_CHROMIUM_WAYLAND=0
+check "browser: Chromium's X11 opt-out restores its original switches" "grep -qx -- '--ozone-platform=x11' $CHROMIUM_FLAGS && grep -q '^--enable-features=.*Vulkan' $CHROMIUM_FLAGS && ! grep -q '^--ozone-platform=wayland' $CHROMIUM_FLAGS"
+hook OMDROID_COMPLETE=0
+check "browser: disabling the hook restores the original flags and removes the wrappers" "cmp -s $CHROMIUM_FLAGS $T/chromium.orig && [ ! -e $BRAVE_FLAGS ] && [ ! -e $BIN/brave ] && [ ! -e $BIN/chromium ]"
+hook
 
 # --- terminal shim, editor default, banners
 check "default: the xdg-terminal-exec shim is linked while no real one exists" "[ \"\$(readlink $BIN/xdg-terminal-exec)\" = $D/bin/xdg-terminal-exec ]"
@@ -186,20 +207,20 @@ chmod 755 "$T/failsed/sed"
 PATH=$T/failsed:$PATH OMDROID_COMPLETE_CLIPBOARD=0 OMDROID_COMPLETE_BROWSER=1 bash "$D/session-start.sh" > /dev/null 2>&1
 check "browser: a failed read of the source entry keeps the previous copy" "grep -qx 'Exec=chromium %U' $T/apps/chromium.desktop && grep -qx '\[Desktop Entry\]' $T/apps/chromium.desktop && [ ! -e $T/apps/chromium.desktop.new ]"
 
-# The launcher itself, run through the link the hook made. Chromium's flags file is the
-# image's shape: ANGLE on Vulkan with the Vulkan features on. Brave has no flags file.
-printf '%s\n' '# image defaults' '--ozone-platform=x11' '--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan' \
-    '--use-gl=angle' '--use-angle=vulkan' > "$HOME/.config/chromium-flags.conf"
+# The launcher runs through the links the hook made. Only Chromium's flags request Vulkan.
 SANDBOX_OFF="--no-sandbox --disable-dev-shm-usage --password-store=basic"
+WAYLAND="$SANDBOX_OFF --ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3"
 SOFTWARE_GL="--use-angle=gles --disable-gpu-compositing"
 run() { "$@" | tr '\n' ' ' | sed 's/ $//'; }   # the arguments the fake browser received, on one line
-check "launcher: kgsl mode passes only the sandbox flags" "[ \"\$(OMDROID_GPU=kgsl run $T/bin/chromium https://a.test)\" = \"$SANDBOX_OFF https://a.test\" ]"
-check "launcher: no mode at all passes only the sandbox flags" "[ \"\$(run $T/bin/chromium https://a.test)\" = \"$SANDBOX_OFF https://a.test\" ]"
-check "launcher: software mode answers a Vulkan flags file with ANGLE on GLES and software compositing" "[ \"\$(OMDROID_GPU=software run $T/bin/chromium https://a.test)\" = \"$SANDBOX_OFF $SOFTWARE_GL https://a.test\" ]"
-check "launcher: the caller's own choice comes last, so it still wins" "[ \"\$(OMDROID_GPU=software run $T/bin/chromium --use-angle=swiftshader --app=https://a.test)\" = \"$SANDBOX_OFF $SOFTWARE_GL --use-angle=swiftshader --app=https://a.test\" ]"
-check "launcher: software mode leaves a browser without a Vulkan flags file alone" "[ \"\$(OMDROID_GPU=software run $T/bin/brave https://a.test)\" = \"$SANDBOX_OFF https://a.test\" ]"
+check "launcher: KGSL and the X11 opt-out keep the original graphics flags" "[ \"\$(OMDROID_GPU=kgsl OMDROID_CHROMIUM_WAYLAND=0 run $T/bin/chromium https://a.test)\" = \"$SANDBOX_OFF https://a.test\" ]"
+check "launcher: a launch with no GPU mode still uses Wayland" "[ \"\$(run $T/bin/chromium https://a.test)\" = \"$WAYLAND https://a.test\" ]"
+for mode in software mali kgsl; do
+    check "launcher: $mode uses GLES and software compositing for Chromium on Wayland" "[ \"\$(OMDROID_GPU=$mode run $T/bin/chromium https://a.test)\" = \"$WAYLAND $SOFTWARE_GL https://a.test\" ]"
+done
+check "launcher: forwards the web app URL and keeps the caller's switches last" "[ \"\$(OMDROID_GPU=mali run $T/bin/chromium --use-angle=swiftshader --app=https://a.test)\" = \"$WAYLAND $SOFTWARE_GL --use-angle=swiftshader --app=https://a.test\" ]"
+check "launcher: Brave uses Wayland with its default GL switches" "[ \"\$(OMDROID_GPU=mali run $T/bin/brave https://a.test)\" = \"$WAYLAND https://a.test\" ]"
 printf '%s\n' '--use-angle=vulkan' > "$T/etc/brave-flags.conf"; printf '%s\n' '--use-angle=gl' > "$HOME/.config/brave-flags.conf"
-check "launcher: the last --use-angle of the flags files decides, as it does for the browser" "[ \"\$(OMDROID_GPU=software run $T/bin/brave)\" = \"$SANDBOX_OFF\" ]"
+check "launcher: the last --use-angle of the flags files decides, as it does for the browser" "[ \"\$(OMDROID_GPU=software run $T/bin/brave)\" = \"$WAYLAND\" ]"
 
 # A desktop entry somebody else put in the override directory is neither replaced nor removed.
 printf '[Desktop Entry]\nName=Mine\nExec=/opt/mine\n' > "$T/apps/chromium.desktop"
@@ -213,6 +234,17 @@ check "browser: the copy comes back once that entry is gone" "grep -qx 'Exec=chr
 OMDROID_COMPLETE_CLIPBOARD=0 OMDROID_COMPLETE_BROWSER=0 OMDROID_COMPLETE_USRBIN=$T/usrbin bash "$D/session-start.sh" > /dev/null 2>&1
 check "browser: the switch off removes the links" "[ ! -e $T/bin/brave ] && [ ! -e $T/bin/chromium ]"
 check "browser: the switch off removes the entry copy" "[ ! -e $T/apps/chromium.desktop ]"
+
+# The pinned image sets DISPLAY again in Lua, after the session unsets it.
+# Preserve the rest of the user's config while removing that one image line.
+UI_ROOT=$T/ui
+UI_CONFIG=$UI_ROOT/home/omarchy/.config
+mkdir -p "$UI_CONFIG/hypr" "$UI_CONFIG/omdroid"
+printf '%s\n' desktop > "$UI_CONFIG/omdroid/ui"
+cp "$T/look.orig" "$UI_CONFIG/hypr/looknfeel.lua"
+printf '%s\n' 'hl.env("DISPLAY", ":0")' >> "$UI_CONFIG/hypr/looknfeel.lua"
+OMDROID_ROOT=$UI_ROOT bash "$D/../omdroid-ui.sh" > "$T/ui.log" 2>&1
+check "display: the legacy Xlorie assignment is removed from the desktop config" "cmp -s $T/look.orig $UI_CONFIG/hypr/looknfeel.lua"
 
 rm -rf "$T"
 [ $fail = 0 ] && echo "all passed" || echo FAILED

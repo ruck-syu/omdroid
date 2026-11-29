@@ -75,11 +75,32 @@ and size range use guest scale 1 in Auto.
    the ready/resize watcher and the text-focus sensor (section 15), exec
    `dbus-run-session ... cage -- session-child.sh`.
 4. Guest `session-child.sh`: wait (bounded, no fixed sleep) until cage's window equals the X root,
-   then exec Hyprland. Hyprland's own config starts the shell.
+   then clear the inherited `DISPLAY` and exec Hyprland. Hyprland's own config starts the shell.
 5. Guest watcher: write the ready marker; afterwards keep the layers in step with the monitor.
 6. Host: on the marker (or the fallback), bring `com.termux.x11.MainActivity` forward with the
    same padding it used for the prediction (extras `phoshdroid_top_padding_px` = 0,
    `phoshdroid_bottom_padding_px` = 0). The X view fills the window.
+
+### Application displays
+
+Cage, the root resize helpers and the Android clipboard bridge use Xlorie on `:0`.
+`PHOSHDROID_XDISPLAY` carries that address to the bounded resize check in `session-child.sh`.
+After the check, Hyprland advertises its own `WAYLAND_DISPLAY` and sets `DISPLAY` to the Xwayland
+display it allocates. The UI hook removes the old image's `:0` assignment in
+`looknfeel.lua`. If Xwayland cannot start, X11 clients cannot connect to a display.
+
+Hyprland passes its Xwayland listening descriptors through the guest wrapper, which uses
+stock Mesa and llvmpipe. Chromium-family launchers default to Ozone Wayland and text-input v3
+for the keyboard focus sensor (section 15). The Chromium desktop entry override, Omarchy's
+browser and web app commands, and Brave's packaged entry reach the shared launcher via PATH.
+The launcher selects stock Mesa for Wayland and for Mali/software mode, and substitutes ANGLE
+GLES and software compositing when the browser's flags request Vulkan. The Chromium flags hook
+parks the old X11 and Vulkan feature switches. Set `OMDROID_CHROMIUM_WAYLAND=0` in `session.env`
+to restore Chromium's image platform settings. Electron inherits `XDG_SESSION_TYPE=wayland` and
+`ELECTRON_OZONE_PLATFORM_HINT=wayland`.
+
+The text-focus cursor sensor (`omdroid-text-focus-cursor`) is off by default now that Xwayland
+works. Set `OMDROID_TEXT_FOCUS_CURSOR=1` in `session.env` to enable it (see r18).
 
 ## 6. Logs both sides can rely on
 

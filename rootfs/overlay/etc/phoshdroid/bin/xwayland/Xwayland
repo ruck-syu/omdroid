@@ -1,0 +1,6 @@
+#!/bin/bash
+# Hyprland owns the socket and passes the listening descriptors verbatim.
+# Keep its patched EGL and GLX libraries out of the stock Xwayland process.
+unset LD_LIBRARY_PATH MESA_LOADER_DRIVER_OVERRIDE VK_ICD_FILENAMES FD_KGSL_ENABLE_DMABUF
+export LIBGL_DRIVERS_PATH=/usr/lib/dri LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+exec /usr/bin/Xwayland "$@" -nolisten tcp

@@ -29,7 +29,6 @@ Idempotent, and it only ever touches its own marked block.
 import argparse
 import os
 import pathlib
-import re
 import sys
 
 BEGIN = "# >>> omdroid: start under proot (brave-flags.conf)"
@@ -38,6 +37,9 @@ END = "# <<< omdroid"
 FLAGS = (
     "--no-sandbox",
     "--password-store=basic",
+    "--ozone-platform=wayland",
+    "--enable-wayland-ime",
+    "--wayland-text-input-version=3",
 )
 
 

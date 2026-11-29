@@ -184,15 +184,12 @@ file (`apply` / `remove`, idempotent, reversible), and the complete hook's brows
 once per session. `syncGuestOverlay` and the packager already carry `complete/**`, so it reaches an
 installed APK on the next cold start without an image repack.
 
-**The flag needs the Wayland platform to do anything.** The image's file pins
-`--ozone-platform=x11`, and an X11 Chromium cannot reach `zwp_text_input_v3` at all: the image's
-Xwayland has no text-input bridge (no `zwp_text_input_v3` in its strings, checked the same way). So
-`OMDROID_CHROMIUM_WAYLAND=1` in `~/.config/omdroid/session.env` also parks those platform lines and
-adds `--ozone-platform=wayland` — the configuration the tablet measurement used. It is **off by
-default** because it changes how the browser renders (the image's ANGLE/Vulkan flags were tuned on
-the XWayland path), and nobody has watched a Chromium window render that way on the device yet. With
-it off, the browser is unchanged and the rest of the chain still works: the shell's own search field
-is a Wayland client and opts in on its own.
+Chromium now runs on Wayland with `--enable-wayland-ime --wayland-text-input-version=3` by
+default. The flags hook parks the image's X11 platform pins, and the browser launcher sets the
+same flags for Chromium-family browsers. The bundled Xwayland has no text-input protocol bridge,
+so the Wayland IME flags require native Wayland. `OMDROID_CHROMIUM_WAYLAND=0` restores Chromium's
+image platform flags. The shell's search field opts in to Wayland text input independently.
+See [the app display contract](launch-contract.md#application-displays).
 
 ## Watching the file (host side)
 
@@ -420,9 +417,8 @@ enough to have an accessibility tree.
   watcher restarts the shell (`layers do not fit ...: attempt 1/3`). Two toggles in quick succession
   are worth watching too: each root change resets the per-size attempt counter, and the restart is
   rate-limited to 6 a minute.
-- **The browser half.** Whether a Chromium in this image renders correctly with
-  `OMDROID_CHROMIUM_WAYLAND=1` (the flag is live only then), and whether the record follows its text
-  fields. The shell's own search field is the client that needs no switch at all.
+- **The browser half.** Browser rendering and text focus were covered in
+  [round 18](r18-apps-in-hyprland.md).
 - **The accessibility source on the device** (this round; none of it could be measured in qemu):
   that `at-spi-bus-launcher` starts under the app's proot and creates
   `$XDG_RUNTIME_DIR/at-spi/bus`, that `org.a11y.Bus.service` in the curated directory is activatable
