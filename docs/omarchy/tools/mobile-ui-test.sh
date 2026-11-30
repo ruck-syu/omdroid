@@ -7,6 +7,7 @@
 #   - luac -p accepts the result
 #   - software desktop retains the animation setting without the mobile layout
 #   - desktop without that setting restores the original bytes (sha256)
+#   - both modes link local application icons without overwriting user icons
 #   - OMDROID_ANIMATIONS=1 (on the command line, or in session.env, which the
 #     script reads itself) keeps the animations
 #
@@ -103,6 +104,27 @@ grep -q "session.env: read" "$work/ui-mobile.log" && echo "PASS session.env read
 run_ui desktop
 check "desktop restores the original bytes after the session.env run" "$orig" "$(sum)"
 rm -f "$home/.config/omdroid/session.env"
+
+# --- local application icons work in either mode
+apps="$home/.local/share/applications"
+icons="$home/.local/share/icons/hicolor/512x512/apps"
+mkdir -p "$apps/icons" "$icons"
+printf '[Desktop Entry]\nIcon=basecamp\n' > "$apps/Basecamp Web.desktop"
+printf '[Desktop Entry]\nIcon=omarchy-discord\n' > "$apps/Discord.desktop"
+printf '[Desktop Entry]\nIcon=disk-usage\n' > "$apps/Disk Usage.desktop"
+printf '[Desktop Entry]\nIcon=docker\n' > "$apps/Docker.desktop"
+touch "$apps/icons/Basecamp Web.png" "$apps/icons/omarchy-discord.png" \
+  "$apps/icons/Disk Usage.png" "$apps/icons/Docker.png"
+printf 'custom icon' > "$icons/docker.png"
+
+run_ui desktop
+check "desktop resolves an icon by desktop entry name" "$apps/icons/Basecamp Web.png" "$(readlink "$icons/basecamp.png")"
+check "desktop resolves an icon by Icon name" "$apps/icons/omarchy-discord.png" "$(readlink "$icons/omarchy-discord.png")"
+check "desktop resolves a filename with spaces" "$apps/icons/Disk Usage.png" "$(readlink "$icons/disk-usage.png")"
+check "desktop keeps an existing user icon" "custom icon" "$(cat "$icons/docker.png")"
+run_ui mobile
+run_ui desktop
+check "mode switches retain the icon link" "$apps/icons/Basecamp Web.png" "$(readlink "$icons/basecamp.png")"
 
 if [ "$fail" -eq 0 ]; then
   echo "VERDICT: PASS"
