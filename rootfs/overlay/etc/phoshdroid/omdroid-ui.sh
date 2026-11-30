@@ -372,15 +372,9 @@ link_helpers() {
 
 # ---------------------------------------------------------------- app icons --
 
-# Web-app entries in ~/.local/share/applications name a bare icon (Icon=hey)
-# that no icon theme has: their PNGs sit beside them as icons/<entry>.png, a
-# folder neither the shell icon index (*/apps/* under the XDG icon dirs, see
-# AppLibrary.qml) nor the Qt theme lookup reads, so the drawer drew them
-# blank (14 of 19 entries on the tablet, 13 of them with a PNG there). Mobile
-# links each such PNG into
-# ~/.local/share/icons/hicolor/512x512/apps/<Icon>.png, never over a theme or
-# pixmap icon of that name; desktop removes exactly the links that point into
-# applications/icons.
+# Local desktop entries can name a bare icon whose PNG is shipped alongside
+# them in applications/icons. Qt looks in icon themes, so expose those PNGs
+# through hicolor for both the desktop menu and the mobile drawer.
 apps_dir="$home/.local/share/applications"
 icon_links="$home/.local/share/icons/hicolor/512x512/apps"
 
@@ -389,11 +383,12 @@ link_app_icons() {
   [ -d "$apps_dir/icons" ] || return 0
   for entry in "$apps_dir"/*.desktop; do
     [ -f "$entry" ] || continue
-    stem="$(basename "$entry" .desktop)"
-    png="$apps_dir/icons/$stem.png"
-    [ -f "$png" ] || continue
-    icon="$(sed -n 's/^Icon=//p' "$entry" | head -n 1)"
+    icon="$(sed -n '/^Icon=/{s/^Icon=//;p;q;}' "$entry")"
     case "$icon" in "" | */* | *" "*) continue ;; esac
+    stem="${entry##*/}"
+    png="$apps_dir/icons/$icon.png"
+    [ -f "$png" ] || png="$apps_dir/icons/${stem%.desktop}.png"
+    [ -f "$png" ] || continue
     if compgen -G "$root/usr/share/icons/hicolor/*/apps/$icon.*" > /dev/null ||
       compgen -G "$root/usr/share/pixmaps/$icon.*" > /dev/null; then
       continue
@@ -402,7 +397,7 @@ link_app_icons() {
     if [ -L "$dst" ]; then
       [ "$(readlink "$dst")" = "$png" ] && continue
       case "$(readlink "$dst")" in
-        "$apps_dir/icons/"*) ln -sfn "$png" "$dst" ;;
+        "$apps_dir/icons/"*) ln -sfn "$png" "$dst" || continue ;;
         *) log "keeping $dst: not our link"; continue ;;
       esac
     elif [ -e "$dst" ]; then
@@ -413,22 +408,7 @@ link_app_icons() {
     fi
     made=$((made + 1))
   done
-  if [ "$made" -gt 0 ]; then log "app icons: linked $made web-app icons"; fi
-}
-
-unlink_app_icons() {
-  local dst gone=0
-  [ -d "$icon_links" ] || return 0
-  for dst in "$icon_links"/*.png; do
-    [ -L "$dst" ] || continue
-    case "$(readlink "$dst")" in
-      "$apps_dir/icons/"*) rm -f "$dst" && gone=$((gone + 1)) ;;
-    esac
-  done
-  if [ "$gone" -gt 0 ]; then log "app icons: removed $gone links"; fi
-  # Only the folders this created, and only while empty.
-  rmdir "$icon_links" "${icon_links%/apps}" "$home/.local/share/icons/hicolor" "$home/.local/share/icons" 2>/dev/null
-  return 0
+  if [ "$made" -gt 0 ]; then log "app icons: linked $made local application icons"; fi
 }
 
 # ------------------------------------------------------- idle screensaver --
@@ -511,7 +491,6 @@ case "$mode" in
     looknfeel_apply mobile
     link_plugins
     link_helpers
-    link_app_icons
     screensaver_off
     ;;
   desktop)
@@ -519,9 +498,9 @@ case "$mode" in
     shell_json_apply desktop
     looknfeel_apply desktop
     unlink_plugins
-    unlink_app_icons
     screensaver_off
     ;;
 esac
+link_app_icons
 
 exit 0

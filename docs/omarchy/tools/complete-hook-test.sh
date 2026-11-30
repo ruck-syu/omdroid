@@ -109,6 +109,8 @@ printf '#!/bin/bash\n: real\n' > "$T/real-xte"; chmod 755 "$T/real-xte"
 hook OMDROID_COMPLETE_REAL_XTE=$T/real-xte
 check "a real xdg-terminal-exec in the image wins: no shim link" "[ ! -e $BIN/xdg-terminal-exec ]"
 printf '#!/bin/bash\nprintf "%s|" "$@" > %s/foot-args\n' '%s' "$T" > "$T/stubs/foot"; chmod 755 "$T/stubs/foot"
+terminal_id=$(bash "$D/bin/xdg-terminal-exec" --print-id)
+check "the shim reports the default desktop entry without launching foot" '[ "$terminal_id" = foot.desktop ] && [ ! -e "$T/foot-args" ]'
 bash "$D/bin/xdg-terminal-exec" --app-id=org.omarchy.terminal --title=Omarchy --dir= -e bash -c 'echo hi'
 check "the shim maps app-id, title and the command onto foot (empty --dir ignored)" "[ \"\$(cat $T/foot-args)\" = '--app-id|org.omarchy.terminal|--title|Omarchy|bash|-c|echo hi|' ]"
 bash "$D/bin/xdg-terminal-exec" --dir="$T" btop

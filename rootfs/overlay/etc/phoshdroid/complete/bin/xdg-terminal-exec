@@ -9,6 +9,7 @@
 #   --title=T   / --title T     foot --title T
 #   --dir=D     / --dir D       foot --working-directory D (ignored when empty)
 #   --hold                      foot --hold
+#   --print-id                  report the selected desktop entry without launching it
 #   -e / --exec / --            the command follows; without one the first non-option starts it
 args=()
 while [ $# -gt 0 ]; do
@@ -20,6 +21,7 @@ while [ $# -gt 0 ]; do
         --dir=*) [ -n "${1#*=}" ] && args+=(--working-directory "${1#*=}") ;;
         --dir) [ -n "$2" ] && args+=(--working-directory "$2"); shift ;;
         --hold) args+=(--hold) ;;
+        --print-id) printf '%s\n' foot.desktop; exit 0 ;;
         -e | --exec | --) shift; break ;;
         -*) ;;
         *) break ;;
