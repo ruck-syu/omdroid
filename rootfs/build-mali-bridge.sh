@@ -34,7 +34,15 @@ docker run --rm --platform linux/arm64 \
     -L/hybris/stage/opt/udroid/graphics/lib/bridge -l:libhybris-common.so.1.0.0 \
     -Wl,-z,defs,-z,now,-z,relro,-z,noexecstack -o /output/libomdroid-mali.so
 
-install -d "$output/libhybris/linker" "$output/licenses"
+# libEGL.so for fastfetch: no libhybris dependency, it calls the preloaded bridge.
+docker run --rm --platform linux/arm64 \
+    --volume "$root/mali:/source:ro" --volume "$work:/output" \
+    "$builder" gcc -O2 -Wall -Wextra -shared -fPIC -fstack-protector-strong \
+    -Wl,-soname,libEGL.so,-z,defs,-z,now,-z,relro,-z,noexecstack \
+    -o /output/libEGL.so /source/egl-probe.c -ldl
+
+install -d "$output/libhybris/linker" "$output/licenses" "$output/egl-probe"
+install -m 644 "$work/libEGL.so" "$output/egl-probe/libEGL.so"
 install -m 644 "$work/libomdroid-mali.so" "$output/libomdroid-mali.so"
 install -m 644 "$bridge/libhybris-common.so.1.0.0" "$output/libhybris-common.so.1"
 install -m 644 "$bridge/libhybris/linker/q.so" "$output/libhybris/linker/q.so"
