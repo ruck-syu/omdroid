@@ -106,6 +106,7 @@ cp -a "$OVERLAY_DIR/etc/phoshdroid/hardlinks.txt" "$WORK/stage/etc/phoshdroid/ha
 cp -a "$OVERLAY_DIR/etc/phoshdroid/lib" "$WORK/stage/etc/phoshdroid/lib"
 # libhybris and the Hyprland GLES bridge are built by build-mali-bridge.sh.
 cp -a "$OVERLAY_DIR/etc/phoshdroid/mali" "$WORK/stage/etc/phoshdroid/mali"
+chmod 755 "$WORK/stage/etc/phoshdroid/mali/bin/fastfetch"
 # The passive text-focus sensor and its supervisor (docs/omarchy/ime-text-focus.md).
 # start.sh runs the supervisor; the binary is built by rootfs/build-text-focus.sh.
 cp -a "$OVERLAY_DIR/etc/phoshdroid/bin" "$WORK/stage/etc/phoshdroid/bin"

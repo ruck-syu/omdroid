@@ -73,6 +73,12 @@ if { [ "$OMDROID_GPU" = mali ] || { [ "$OMDROID_GPU" = kgsl ] && [ "$OMDROID_GPU
     gpu_from=marker
 fi
 export OMDROID_GPU OMDROID_GPU_SOURCE
+# In Mali mode fastfetch reads its GPU line from the driver Hyprland renders with
+# (mali/bin/fastfetch). The wrapper checks OMDROID_GPU again, so a later fallback
+# to software runs the stock binary.
+if [ "$OMDROID_GPU" = mali ] && chmod 755 /etc/phoshdroid/mali/bin/fastfetch 2> /dev/null; then
+    export PATH="/etc/phoshdroid/mali/bin:$PATH"
+fi
 # Every variable below is the same in both modes: the nested Wayland path does not
 # depend on the GPU vendor. The Android patched Mesa wins over the stock one.
 export LIBGL_DRIVERS_PATH=/opt/omarchy-android/mesa/root/usr/lib/dri

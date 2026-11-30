@@ -1,0 +1,18 @@
+#!/bin/bash
+# fastfetch with its GPU line read from the Mali driver Hyprland renders with.
+# Under PRoot fastfetch cannot read /sys/class/drm and falls back to its own
+# Vulkan or OpenGL probe, which finds Mesa llvmpipe: the renderer guest apps use.
+# In Mali mode this runs the probe on the vendor driver through the bridge
+# (mali/run.sh, mali/egl-probe/libEGL.so) instead. OMDROID_FASTFETCH_STOCK=1
+# or any other GPU mode runs the stock binary unchanged.
+real=/usr/bin/fastfetch
+dir=/etc/phoshdroid/mali
+if [ "${OMDROID_GPU:-}" = mali ] && [ "${OMDROID_FASTFETCH_STOCK:-0}" != 1 ] \
+        && [ -r /vendor/lib64/egl/libGLES_mali.so ] && [ -r "$dir/egl-probe/libEGL.so" ]; then
+    # Vulkan off so the OpenGL probe answers; the bridge prints its preflight
+    # notes on stderr, which stays the terminal, so drop only those lines.
+    export LD_LIBRARY_PATH="$dir/egl-probe${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export VK_ICD_FILENAMES=/dev/null VK_DRIVER_FILES=/dev/null
+    exec "$dir/run.sh" "$real" "$@" 2> >(grep -v '^gpu: Mali GLES bridge' >&2)
+fi
+exec "$real" "$@"
