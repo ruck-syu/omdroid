@@ -12,7 +12,7 @@
 
 > [!IMPORTANT]
 > **This fork targets Mali GPU / Samsung Exynos devices.** It is
-> [ruck-syu/omdroid](https://github.com/ruck-syu/omdroid), a fork of
+> [ruck-syu/omdroid-mali](https://github.com/ruck-syu/omdroid-mali), a fork of
 > [zweck/omdroid](https://github.com/zweck/omdroid), whose Adreno (Snapdragon) path it keeps.
 > On a device with a Mali GPU, Hyprland composites on the vendor driver
 > (`/vendor/lib64/egl/libGLES_mali.so`, loaded through libhybris) instead of rendering in
@@ -21,7 +21,7 @@
 > software mode.
 > Measured on one device: a Samsung Galaxy Tab S10 Lite (SM-X400, Exynos 1380, Mali-G68,
 > 1320x2112 at 240 dpi). Other Exynos or Mali devices are untested. Fork releases are
-> [here](https://github.com/ruck-syu/omdroid/releases). The rest of this README describes
+> [here](https://github.com/ruck-syu/omdroid-mali/releases). The rest of this README describes
 > upstream and the upstream test devices.
 
 > [!WARNING]
