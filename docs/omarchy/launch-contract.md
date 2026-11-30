@@ -315,6 +315,10 @@ inherited preload environment for compositor clients. Aquamarine uses its existi
 and Hyprland uses damage-limited BGRA readback. Guest applications use the normal Mesa software
 environment.
 
+Quickshell uses Qt Quick’s software scene graph and the basic render loop in the proot session,
+including when Hyprland uses Mali. The [R17 shell trial](r17-shell-on-mali.md) tested a separate
+Mali renderer for Quickshell and measured the cost of presenting its frames through Wayland SHM.
+
 **The guest.** `start.sh` honours a recognized `OMDROID_GPU` from the host. A manual launch
 probes for the same paths visible inside its PRoot. It logs
 `gpu: mode=<mode> source=<source> from=<host|probe|marker>` to `/tmp/omarchy-session.log`.
