@@ -21,6 +21,17 @@ if read -r fw fh < /tmp/omarchy-fit; then
     export OMARCHY_OUTPUT_WIDTH=$fw OMARCHY_OUTPUT_HEIGHT=$fh
 fi
 
+# cage connects to Xlorie. Hyprland sets DISPLAY itself after opening Xwayland.
+unset DISPLAY
+export ELECTRON_OZONE_PLATFORM_HINT="${ELECTRON_OZONE_PLATFORM_HINT:-wayland}"
+
+# The image's patched Mesa is for the compositor, not the Xwayland GLX server.
+# Keep the stock-library wrapper on Hyprland's PATH for its Xwayland child.
+xwayland_bin=/etc/phoshdroid/bin/xwayland
+if [ -x /usr/bin/Xwayland ] && chmod 755 "$xwayland_bin/Xwayland"; then
+    export PATH="$xwayland_bin:$PATH"
+fi
+
 HYPRLAND=/opt/omarchy-android/hyprland/bin/Hyprland
 HYPRLAND_CONFIG=/home/omarchy/.config/hypr/hyprland.lua
 

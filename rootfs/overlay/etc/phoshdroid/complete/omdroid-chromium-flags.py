@@ -13,13 +13,8 @@ launcher, not the shell wrapper): `--help` lists the files it reads and in which
 shadow, so the user's flags file is the one place that reaches every launch path — dock, menu,
 `omarchy-launch-browser` and a terminal alike.
 
-The image's file pins `--ozone-platform=x11`, and an X11 Chromium cannot reach the compositor's
-text-input protocol at all: the image's Xwayland has no text-input bridge (no
-`zwp_text_input_v3` in its strings). So the ozone platform has to move for the flag to do
-anything, and that is a rendering change — hence `--wayland`, which is off unless the caller
-asks for it. Turning it on comments the platform lines out rather than appending a second
-`--ozone-platform`, because Chromium's command line would otherwise still answer with the
-first one it was given.
+With `--wayland`, park the image's X11 switches and its Vulkan feature list. The image's
+Chromium rejects Vulkan on Wayland. Keep its unrelated touchpad feature enabled.
 
 Usage: omdroid-chromium-flags.py apply [--wayland] | remove | show
 Every mode is idempotent and only ever touches its own marked lines. The file is written as
@@ -30,15 +25,14 @@ whitespace, and a missing final newline is not part of what it reads.
 import argparse
 import os
 import pathlib
-import re
 import sys
 
 BEGIN = "# >>> omdroid: text focus drives the Android keyboard (ime-text-focus-host.md)"
 END = "# <<< omdroid"
 
-# The platform switches the image's own part of the file sets, and the prefix that parks them
-# while --wayland is on. Both are matched as whole lines so nothing else is touched.
-X11_LINES = ("--ozone-platform=x11", "--ozone-platform-hint=x11")
+# Match whole lines so other browser settings remain intact.
+IMAGE_FEATURES = "--enable-features=TouchpadOverscrollHistoryNavigation,Vulkan,VulkanFromANGLE,DefaultANGLEVulkan"
+WAYLAND_CONFLICTS = ("--ozone-platform=x11", "--ozone-platform-hint=x11", IMAGE_FEATURES)
 PARKED = "# omdroid parked: "
 
 
@@ -48,15 +42,16 @@ def flags_path() -> pathlib.Path:
     return pathlib.Path(config) / "chromium-flags.conf"
 
 
-def block(wayland: bool) -> list[str]:
+def block(wayland: bool, image_features: bool = False) -> list[str]:
     lines = [
         BEGIN,
         "# Chromium reaches the compositor's text-input protocol only this way.",
         "--enable-wayland-ime",
     ]
     if wayland:
-        lines.insert(1, "# --ozone-platform=wayland: this file's x11 lines are parked below.")
-        lines.append("--ozone-platform=wayland")
+        lines.extend(("--ozone-platform=wayland", "--wayland-text-input-version=3"))
+    if image_features:
+        lines.append("--enable-features=TouchpadOverscrollHistoryNavigation")
     lines.append(END)
     return lines
 
@@ -68,7 +63,7 @@ def strip_block(lines: list[str]) -> list[str]:
         if line.strip() == BEGIN:
             inside = True
             continue
-        if line.strip() == END:
+        if inside and line.strip() == END:
             inside = False
             continue
         if not inside:
@@ -81,7 +76,7 @@ def unpark(lines: list[str]) -> list[str]:
 
 
 def park(lines: list[str]) -> list[str]:
-    return [PARKED + line if line.strip() in X11_LINES else line for line in lines]
+    return [PARKED + line if line.strip() in WAYLAND_CONFLICTS else line for line in lines]
 
 
 def trailing(text: str) -> str:
@@ -97,25 +92,21 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     path = flags_path()
-    existed = path.is_file()
-    original = path.read_text() if existed else ""
+    original = path.read_text() if path.is_file() else ""
 
-    lines = unpark(trailing(original or "").splitlines()) if original.strip() else []
-    lines = strip_block(lines)
+    lines = unpark(strip_block(original.splitlines()))
 
     if args.mode == "show":
         print("\n".join(block(args.wayland)))
         return 0
 
     if args.mode == "apply":
+        image_features = False
         if args.wayland:
+            feature_flags = [line.strip() for line in lines if line.strip().startswith("--enable-features=")]
+            image_features = bool(feature_flags and feature_flags[-1] == IMAGE_FEATURES)
             lines = park(lines)
-        elif any(line.startswith(PARKED) for line in lines):
-            # A previous session parked them; --wayland is off now.
-            lines = unpark(lines)
-        lines += block(args.wayland)
-    elif args.mode == "remove":
-        lines = unpark(lines)
+        lines += block(args.wayland, image_features)
 
     text = trailing("\n".join(lines)) if lines else ""
     if text == original:

@@ -11,11 +11,15 @@
 # app/build.gradle.kts (bin/**) deliver it identically to fresh images and APK
 # overlay updates, and GuestOverlay marks every .sh file executable.
 #
-# Hard disable switch: set OMDROID_TEXT_FOCUS_CURSOR=0 in ~/.config/omdroid/session.env.
+# Off by default since Hyprland's Xwayland works (r18): the plugin then hashes X11
+# cursor buffers on surface commit, and that path crashed Hyprland once on the tablet
+# (SIGSEGV in hash_argb8888_buffer). Chromium, Brave and Electron reach the keyboard
+# through Wayland text-input instead. Opt in: OMDROID_TEXT_FOCUS_CURSOR=1 in
+# ~/.config/omdroid/session.env.
 set -u
 
-if [ "${OMDROID_TEXT_FOCUS_CURSOR:-1}" = "0" ]; then
-    echo "text-focus-cursor: disabled by OMDROID_TEXT_FOCUS_CURSOR=0"
+if [ "${OMDROID_TEXT_FOCUS_CURSOR:-0}" != "1" ]; then
+    echo "text-focus-cursor: off (set OMDROID_TEXT_FOCUS_CURSOR=1 to enable)"
     exit 0
 fi
 
