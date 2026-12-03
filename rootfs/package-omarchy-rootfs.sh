@@ -74,6 +74,9 @@ rm -f "$WORK/rootfs.tar.xz"
 chmod -R u+rwX "$WORK/stage"
 chmod 755 "$WORK/stage"
 
+# Fresh installs and APK updates must use the exact same pinned desktop.
+python3 "$SCRIPT_DIR/package-desktop.py" --cache "$CACHE_DIR" --install-to "$WORK/stage"
+
 echo "Applying overlay (session script, resize helper + fake /proc files only)..."
 mkdir -p "$WORK/stage/etc/phoshdroid"
 cp -a "$OVERLAY_DIR/etc/phoshdroid/start.sh" "$WORK/stage/etc/phoshdroid/start.sh"
@@ -86,6 +89,10 @@ cp -a "$OVERLAY_DIR/etc/phoshdroid/fake-proc" "$WORK/stage/etc/phoshdroid/fake-p
 # into ~/.config/omarchy/plugins at session start (docs/omarchy/r5-mobile-ui-report.md).
 cp -a "$OVERLAY_DIR/etc/phoshdroid/omdroid-ui.sh" "$WORK/stage/etc/phoshdroid/omdroid-ui.sh"
 cp -a "$OVERLAY_DIR/etc/phoshdroid/omamobile" "$WORK/stage/etc/phoshdroid/omamobile"
+# Fallback wallpapers and startup repair for missing theme backgrounds or a
+# dangling current/background symlink.
+cp -a "$OVERLAY_DIR/etc/phoshdroid/omdroid-backgrounds.sh" "$WORK/stage/etc/phoshdroid/omdroid-backgrounds.sh"
+cp -a "$OVERLAY_DIR/etc/phoshdroid/backgrounds" "$WORK/stage/etc/phoshdroid/backgrounds"
 # Fake root for Omarchy's scripts: the broker the host's second proot runs and
 # the sudo client (docs/omarchy/launch-contract.md section 7).
 cp -a "$OVERLAY_DIR/etc/phoshdroid/omdroid-rootd.py" "$WORK/stage/etc/phoshdroid/omdroid-rootd.py"
@@ -110,6 +117,9 @@ chmod 755 "$WORK/stage/etc/phoshdroid/mali/bin/fastfetch"
 # The passive text-focus sensor and its supervisor (docs/omarchy/ime-text-focus.md).
 # start.sh runs the supervisor; the binary is built by rootfs/build-text-focus.sh.
 cp -a "$OVERLAY_DIR/etc/phoshdroid/bin" "$WORK/stage/etc/phoshdroid/bin"
+# Apply signed package updates through pacman on the first guest start, using
+# the same payload as an APK update. Keep the package database authoritative.
+cp -a "$OVERLAY_DIR/etc/phoshdroid/packages" "$WORK/stage/etc/phoshdroid/packages"
 cp -a "$OVERLAY_DIR/etc/phoshdroid/omdroid-text-focus-run.sh" "$WORK/stage/etc/phoshdroid/omdroid-text-focus-run.sh"
 cp -a "$OVERLAY_DIR/etc/phoshdroid/omdroid-text-focus-a11y-run.sh" "$WORK/stage/etc/phoshdroid/omdroid-text-focus-a11y-run.sh"
 # Per-feature trees (mem, share, complete, audio), each optional; start.sh runs the
@@ -123,6 +133,7 @@ chmod 755 "$WORK/stage/etc/phoshdroid/start.sh" "$WORK/stage/etc/phoshdroid/sess
     "$WORK/stage/etc/phoshdroid/omarchy-plugin-index.sh" \
     "$WORK/stage/etc/phoshdroid/omarchy-watch.py" \
     "$WORK/stage/etc/phoshdroid/omdroid-ui.sh" \
+    "$WORK/stage/etc/phoshdroid/omdroid-backgrounds.sh" \
     "$WORK/stage/etc/phoshdroid/omdroid-text-focus-run.sh" \
     "$WORK/stage/etc/phoshdroid/omdroid-text-focus-a11y-run.sh" \
     "$WORK/stage/etc/phoshdroid/omdroid-rootd.py" \

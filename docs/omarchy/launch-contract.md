@@ -71,7 +71,8 @@ and size range use guest scale 1 in Auto.
    start the proot guest with `/etc/phoshdroid/start.sh` (its environment
    carries the GPU mode, section 9), and alongside it the fake-root broker proot (section 7). No host-side Wayland compositor is started (weston
    is gone; cage inside the guest is the parent).
-3. Guest `start.sh`: build the plugin index, remove a stale ready marker, start the resize helper,
+3. Guest `start.sh`: migrate the inherited stock `DISPLAY=:0` override in `looknfeel.lua`
+   before UI setup, build the plugin index, remove a stale ready marker, start the resize helper,
    the ready/resize watcher and the text-focus sensor (section 15), exec
    `dbus-run-session ... cage -- session-child.sh`.
 4. Guest `session-child.sh`: wait (bounded, no fixed sleep) until cage's window equals the X root,
@@ -106,8 +107,15 @@ works. Set `OMDROID_TEXT_FOCUS_CURSOR=1` in `session.env` to enable it (see r18)
 
 - Guest: `/tmp/omarchy-session.log` (session), `/tmp/fit-x11.log`, `/tmp/omarchy-watch.log`
   (watcher: one line per state change, with a timestamp). Guest `/tmp` = `<prefix>/tmp`.
+  The startup shell trace includes Bash's `EPOCHREALTIME` before each command,
+  without spawning a timestamp process. This trace ends when `start.sh` execs
+  `dbus-run-session`; neither `PS4` nor `SHELLOPTS` is exported to the child shell.
+  Child processes keep writing ordinary stdout/stderr to the session log, so
+  runtime logs can still grow; timestamping adds no ongoing tracing loop.
 - Host: logcat tag `Phoshdroid`, lines starting `launch:` carry the phase name and milliseconds
-  since process start. Lines starting `gpu:` carry the GPU decision (section 9).
+  since launcher activity creation. Lines starting `gpu:` carry the GPU decision (section 9).
+  `tools/startup-benchmark.py` measures cold starts from those phases; see
+  [startup-performance.md](startup-performance.md) for the method and ownership analysis.
 
 ## 7. Fake root (`sudo`)
 
@@ -743,3 +751,24 @@ application) are invisible to the sensor; GTK3/GTK4 entries, Qt 6 Wayland widget
 text fields are. The accessibility file covers the XWayland side of that gap; a client with no
 accessibility tree at all (foot is one) stays invisible to both.
 
+
+## 16. Versioned desktop payload
+
+Before syncing guest-overlay or starting any guest process, the launcher reads
+`desktop.properties`, verifies `desktop.bin`, and uses `DesktopUpdate` to install
+the pinned `/usr/share/omarchy` tree. The payload SHA is its identity, recorded in
+`.omdroid-desktop-id`; unchanged payloads are skipped. Home directories, Android
+preferences and the guest package database are not part of the replacement.
+
+A sibling staging directory, previous directory and transaction marker protect
+the directory swap. Until `omarchy-ready` confirms the desktop has drawn, a cold
+start records the attempted payload SHA in `.omdroid-desktop-rejected`, restores
+the previous tree and boots it. That rejected SHA is skipped on later starts;
+a different payload remains eligible. The normal
+25-second compositor-only fallback cannot confirm an update. The launcher keeps
+waiting up to the existing 120-second cap, then reports a failed launch.
+
+The 4.6 registry reads a length-framed plugin index. Android adapters are built
+into their first-party source directories, since runtime copies outside the
+Omarchy tree no longer qualify as trusted first-party plugins. See
+[pinned-desktop-updates.md](pinned-desktop-updates.md) for build and recovery details.

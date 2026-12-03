@@ -8,6 +8,8 @@
 # SysV SHM, which the Android app sandbox blocks (shmget -> ENOSYS), so it dies
 # with "x11shm: failed to allocate SHM segment".
 exec > /tmp/omarchy-session.log 2>&1
+# Bash supplies this timestamp without starting a process for every trace line.
+PS4='+ ${EPOCHREALTIME} '
 set -x
 
 export HOME=/home/omarchy
@@ -33,8 +35,11 @@ export OMARCHY_OUTPUT_WIDTH OMARCHY_OUTPUT_HEIGHT OMARCHY_REFRESH_MHZ OMARCHY_SC
 
 # The /opt builds are the Android-patched ones (KGSL buffer path); the /usr
 # copies are stock Arch builds and must never come first.
-export PATH=/opt/omarchy-android/hyprland/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/opt/omarchy-android/hyprland/bin:/usr/local/sbin:/usr/local/bin:$OMARCHY_PATH/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export XDG_DATA_DIRS=/opt/omarchy-android/hyprland/share:/usr/local/share:/usr/share
+# The newer official package avoids Python imports during login initialization.
+# Apply the bundled upgrade once, before the first session login shell.
+bash /etc/phoshdroid/bin/omdroid-upgrade-vapoursynth.sh || echo "vapoursynth: package upgrade failed; will retry next session"
 # /etc/phoshdroid/lib comes first: it holds the APK-synced aquamarine with touch
 # (libaquamarine.so.13, see lib/README.md), which wins over the image copy below.
 export LD_LIBRARY_PATH=/etc/phoshdroid/lib:/opt/omarchy-android/mesa/root/usr/lib:/opt/omarchy-android/aquamarine/lib
@@ -128,6 +133,13 @@ ln -sfn /etc/phoshdroid/yay /usr/local/bin/yay
 mkdir -p /run/user/1000
 rm -f /run/user/1000/wayland-omarchy /run/user/1000/wayland-omarchy.lock
 
+# The base image pins DISPLAY=:0 in looknfeel.lua. Remove that stock override
+# before UI setup and Hyprland startup so X11 apps inherit the XWayland display
+# chosen by Hyprland, including after a config reload. Cage and the host-side
+# resize/clipboard helpers keep the outer DISPLAY set below.
+python3 /etc/phoshdroid/bin/omdroid-migrate-xwayland.py "$HOME/.config/hypr/looknfeel.lua" \
+    || echo "xwayland: display migration incomplete; will retry next session"
+
 # UI mode for this session: mobile (the Omamobile phone shell pieces vendored in
 # /etc/phoshdroid/omamobile) or the stock desktop. Reads $HOME/.config/omdroid/ui
 # and installs or removes the theme sizes, the Hyprland rules and the plugin
@@ -138,6 +150,10 @@ bash /etc/phoshdroid/omdroid-ui.sh
 # Hard-link members an older extractor dropped (gcc needs /usr/bin/ld). Copies
 # them from their targets once, then a marker skips the scan on later starts.
 bash /etc/phoshdroid/omdroid-repair-links.sh
+
+# Seed fallback wallpapers when the active theme state has none and fix a
+# dangling current/background symlink before the shell reads it on boot.
+bash /etc/phoshdroid/omdroid-backgrounds.sh
 
 # Build the shell plugin index for this session. In proot mode Quickshell reads
 # this file instead of scanning, and upstream writes it only when uname -r
@@ -244,9 +260,9 @@ export PHOSHDROID_XDISPLAY="$DISPLAY"
 # its service directory, which means org.a11y.Bus is only activatable once its
 # service file is there, and the launcher then owns the private a11y bus and the
 # registry. --a11y=1 turns the bus on without the GNOME gsettings key, which this
-# image has no session to set. The address is logged because the session bus
-# address is dynamic here; the text-focus watcher runs under the same bus and
-# logs the address it resolved.
+# image has no session to set. The text-focus watcher resolves and logs the
+# accessibility address asynchronously; a diagnostic gdbus query must not hold
+# up cage while the accessibility service starts.
 exec dbus-run-session \
     --config-file=/home/omarchy/.config/omarchy/proot-session-bus.conf \
     bash --noprofile --norc -lc '
@@ -262,7 +278,5 @@ exec dbus-run-session \
             echo "a11y: /usr/lib/at-spi-bus-launcher is missing"
         fi
         echo "a11y: session bus $DBUS_SESSION_BUS_ADDRESS"
-        echo "a11y: $(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-            --method org.a11y.Bus.GetAddress 2>&1)"
         bash /etc/phoshdroid/omdroid-text-focus-a11y-run.sh &
         exec cage -- /etc/phoshdroid/session-child.sh'
